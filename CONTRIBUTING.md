@@ -73,6 +73,8 @@ No build step. Edit `<dir>/script.user.js` directly and let the browser reload i
 
 Notes:
 
+- **Chrome MV3 switches (one-time, required):** a userscript manager must be installed (Tampermonkey BETA from the Chrome Web Store), and in its extension **Details** page **允许用户脚本 / Allow User Scripts** must be ON and **网站访问权限 / Site access** set to **在所有网站上 / On all sites**. Without these the script silently injects nothing (no icon, no error) on Chrome 120+. Full walkthrough: `share-tweet-copy/CONTRIBUTING.md` → “Prerequisite”.
+- **`npx serve` / global `npm i -g` may fail with `EPERM`** on a root-owned `~/.npm` cache; prefix with `NPM_CONFIG_CACHE=/tmp/npm-cache` (e.g. `NPM_CONFIG_CACHE=/tmp/npm-cache sh dev.sh`) or install with `--cache /tmp/npm-cache --prefix ~/.local`.
 - No special Tampermonkey permission is needed for `http://localhost:3000`. Only if you switch to the commented `file:///` `@require` alternative must Tampermonkey be allowed to access file URLs (see [FAQ Q204](https://www.tampermonkey.net/faq.php#Q204)).
 - Do not enable the published GreasyFork version and the dev loader at the same time — they will both run.
 - If a directory has no `dev.user.js` yet, copy `_utils/dev.local.js`, replace the `<dir>` / `<English name>` placeholders, and mirror the main script's `@match` / `@run-at` / `@grant` lines.

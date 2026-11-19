@@ -19,13 +19,61 @@ And We don't use the online script. I wish use the local script.
 
 **If you have been install this tampermonkey script, disable that. Don't use the online script and local script in the same time.**
 
-1. **Start the local server**: from the repo root run `sh dev.sh`. It serves the repo at `http://localhost:3000`.
-2. **Use dev script**: import `dev.user.js` into Tampermonkey. Its `@require` already points at `http://localhost:3000/share-tweet-copy/script.user.js`, so every page reload pulls your current `script.user.js`. No special Tampermonkey permission is needed for `http://localhost:3000`; only the commented `file:///` alternative requires file URL access (see [FAQ Q204](https://www.tampermonkey.net/faq.php#Q204)).
-3. **Tweak the dev environment**: `dev.user.js` sets `ENV_MODE` and `ENV_USER_TEMPLATE` via `GM_setValue`; edit its body to try other copy templates.
-4. **check is working**: browse the match link, use devtool's control panel to debug the script.
-5. **happy coding**: ...
+### Prerequisite: install Tampermonkey and enable the MV3 switches (one-time)
 
-Alternative `@require` sources (local `file:///` path, or the published GreasyFork URL) are kept as comments inside `dev.user.js`; swap one into the header if you cannot run the local server.
+A fresh Chrome has no userscript manager, and modern Chrome (MV3) needs two per-extension switches. Miss them and the script fails **silently** — the page loads, no 📋 icon appears, and there is no error.
+
+1. **Install Tampermonkey.** For Chrome, install **篡改猴测试版 / Tampermonkey BETA** from the Chrome Web Store: <https://chromewebstore.google.com/detail/tampermonkey-beta/gcalenpjmijncebpfijmoaglllgpjagf> (extension id `gcalenpjmijncebpfijmoaglllgpjagf`). Install it **from the Web Store** — do **not** rely on an unpacked / automation-loaded copy, which is session-only (it disappears after a Chrome restart) and loses the switches below.
+2. **Allow User Scripts (MV3 requirement).** Open `chrome://extensions/?id=gcalenpjmijncebpfijmoaglllgpjagf` → **详情 / Details** → turn on **允许用户脚本 / Allow User Scripts**. Chrome hides the `userScripts` API from MV3 extensions until this is on, so Tampermonkey shows a “请启用「允许用户脚本」扩展设置” warning and injects **nothing**. This is **separate from** 「允许访问文件网址」 in step 1 below — don’t confuse them.
+3. **Site access.** On the same Details page → **网站访问权限 / Site access** → **在所有网站上 / On all sites**. Without it Tampermonkey cannot write into x.com pages.
+4. Give it a moment, then reload the extension (or restart Chrome) and confirm the dashboard warning is gone. Quick self-check in the extension console: `typeof chrome.userScripts` must **not** be `"undefined"`.
+
+> The old assumption “install Tampermonkey and it just works” no longer holds on Chrome 120+. If in doubt, check the two switches first — it is the most common reason the icon never shows.
+
+1. **Enable file URL access (one-time)**: in Chrome open `chrome://extensions`, find Tampermonkey → **详情 (Details)** → turn on **允许访问文件网址 / Allow access to file URLs**. (Direct link on this machine: `chrome://extensions/?id=gcalenpjmijncebpfijmoaglllgpjagf`.) Without this toggle Chrome will not let Tampermonkey read a `file://` script: opening `file:///…/dev.user.js` just shows the raw `.js` text instead of the Tampermonkey install page. **The change only takes effect after Chrome is restarted** (the toggle itself says 「对此设置的更改将在 Chrome 重启后生效」), so restart Chrome once after enabling it.
+2. **Start the local server**: from the repo root run `sh dev.sh`. It serves the repo at `http://localhost:3000`. (If `npx serve` fails with `EPERM ... ~/.npm/_cacache` — an npm cache owned by another user — run `NPM_CONFIG_CACHE=/tmp/npm-cache sh dev.sh` instead; see Troubleshooting.)
+3. **Import the dev script**: with file URL access on, import the local `dev.user.js` into Tampermonkey (open the `file://` path in Chrome or drag the file onto the Tampermonkey dashboard). Tampermonkey shows an install page — click the **安装 / Install** button. Do **not** click "安装到浏览器 / Install to browser": that only opens the source with `#bypass=true` and does not install anything. After installing, disable the published "推文复制分享 / Share Tweet Copy" script in Tampermonkey so only one copy runs (see the note above). The loader's `@require` points at `http://localhost:3000/share-tweet-copy/script.user.js`, so every page reload pulls your current `script.user.js`. No special permission is needed for the `http://localhost:3000` require itself — the file URL toggle is only for reading the local loader during import (see [FAQ Q204](https://www.tampermonkey.net/faq.php#Q204)).
+4. **Tweak the dev environment**: `dev.user.js` sets `ENV_MODE` and `ENV_USER_TEMPLATE` via `GM_setValue`; edit its body to try other copy templates. Two caveats when testing the newer `{{reply}}` / `{{quote}}` blocks: (a) a `@require`d script runs **before** the loader body, so on the first load `script.user.js` reads the previous/default `ENV_USER_TEMPLATE` — reload once more for the new value to apply; (b) the template shipped in `dev.user.js` does **not** contain `{{reply}}` / `{{quote}}`, so with it those blocks never render. To exercise them, set `ENV_USER_TEMPLATE` to an empty string (`GM_setValue("ENV_USER_TEMPLATE", "")`) so `script.user.js` falls back to its built-in default template, then reload twice.
+5. **check is working**: browse the match link, use devtool's control panel to debug the script.
+6. **happy coding**: ...
+
+## Choosing the `@require` line (only one may be active)
+
+`dev.user.js` ships three `@require` lines. **Exactly one** may be uncommented at a time:
+
+- Header (active by default): `// @require http://localhost:3000/share-tweet-copy/script.user.js` — use this while `sh dev.sh` is running.
+- Body, commented: `// @require file:///Users/wu/Documents/code/tampermonkey-user.js/share-tweet-copy/script.user.js` — for loading straight from disk without the local server (needs 「允许访问文件网址」 above).
+- Body, commented: `// @require https://update.greasyfork.org/scripts/482936/script.user.js` — points at the published build, for spot checks only.
+
+To switch source, comment out the header line and uncomment **one** alternative (or vice-versa). When you install `dev.user.js` by pasting its content into the Tampermonkey editor, make sure the chosen `@require` line is uncommented; if all three are commented the loader runs but injects no main script, so no copy icon appears.
+
+## Optional: agent automation testing (Chrome DevTools CLI)
+
+For automated end-to-end checks an agent can drive the already-running Chrome instead of clicking by hand. Install once:
+
+```sh
+npm i -g chrome-devtools-mcp            # provides the `chrome-devtools` CLI (official Chrome DevTools team)
+```
+
+If that global install fails with `EPERM` on `~/.npm`, use a writable prefix (see Troubleshooting). Note the CLI **cannot navigate to `chrome://` URLs**, so the Tampermonkey switches in the Prerequisite section must still be toggled by hand.
+
+The Chrome instance must be started with a debugging port (`--remote-debugging-port=9222`). Then bind the CLI to it and drive the page:
+
+```sh
+chrome-devtools start --browserUrl http://127.0.0.1:9222
+chrome-devtools list_pages
+chrome-devtools evaluate_script '() => document.querySelectorAll(".copy-tweet-button").length' --pageId 1
+```
+
+Useful commands: `take_snapshot <pageId>` (accessibility tree with element uids), `click <pageId> <uid>`, `evaluate_script`, `list_console_messages`, `navigate_page`. The matching agent skills ship in the package (`skills/chrome-devtools` for MCP, `skills/chrome-devtools-cli` for the CLI); copy them into `~/.agents/skills/` if your agent needs to load them by name. This section is optional — manual devtools works the same.
+
+## Troubleshooting / gotchas
+
+- **No 📋 icon at all on x.com** — almost always one of: Tampermonkey not enabled, 「允许用户脚本」off (see Prerequisite), site access not “On all sites”, or the dev loader installed with no `@require` line active. Check `typeof chrome.userScripts` in the extension console and the “请启用「允许用户脚本」” warning on the Tampermonkey dashboard.
+- **`sh dev.sh` dies with `EPERM open ... ~/.npm/_cacache`** — the npm cache is owned by another user (common when npm was once run with `sudo`). Don’t `chown` system-wide just for this; run `NPM_CONFIG_CACHE=/tmp/npm-cache sh dev.sh`.
+- **Global `npm i -g` for the DevTools CLI also fails with `EPERM`** — install to a writable prefix instead: `npm i -g chrome-devtools-mcp --cache /tmp/npm-cache --prefix ~/.local` (keep `~/.local/bin` on `PATH`).
+- **Editing `dev.user.js` has no visible effect** — see the two caveats in step 4 (`@require` ordering + the dev template lacks `{{reply}}/{{quote}}`).
+- **Copy works when logged in but the icon is broken when logged out** — the logged-out page is a different, server-rendered DOM; that is a bug to fix in `script.user.js`, not a setup problem.
 
 ## Advanced
 
