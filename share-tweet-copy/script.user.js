@@ -321,6 +321,8 @@
     username: ({ tweetElement }) => findUserName({ tweetElement }), 
     userId: ({ tweetElement }) => findUserID({ tweetElement }),
     tweetText: ({ tweetElement }) => findTweetText({ tweetElement }),
+    reply: ({ tweetElement }) => findReply({ tweetElement }),
+    quote: ({ tweetElement }) => findQuote({ tweetElement }),
     mediaCount: ({ tweetElement }) => findMediaCount({ tweetElement }),
     link: ({ tweetElement }) => findLink({ tweetElement })
   };
@@ -331,7 +333,10 @@
   const UserTemplate = ENV.USER_TEMPLATE || [
     `{{username}} ({{userId}})`,
     ``,
+    `{{reply}}`,
     `{{tweetText}}`,
+    ``,
+    `{{quote}}`,
     ``,
     `{{mediaCount}}`,
     ``,
@@ -346,6 +351,15 @@
   function addCopyButtonToTweet({ tweetElement }) {
     if (tweetElement.querySelector('.copy-tweet-button')) {
       return;
+    }
+
+    // On status pages only the focused tweet gets a button; reply rows in the comment list don't.
+    const focusedId = location.pathname.match(/\/status\/(\d+)/)?.[1];
+    if (focusedId) {
+      const permalink = tweetElement.querySelector('a:has(time)[href*="/status/"]');
+      if (!permalink?.href.includes(`/status/${focusedId}`)) {
+        return;
+      }
     }
 
     let copyButton = document.createElement('button');
@@ -551,6 +565,169 @@
     const folded = !!tweetTextDOM.nextElementSibling?.matches('[data-testid="tweet-text-show-more-link"]');
 
     return handleTweetText(clone.textContent, folded);
+  }
+
+  /**
+   * Formats a reachable parent article as a reply-context block. The same
+   * extractors as the main tweet are reused, so the text cleanup in
+   * handleTweetText() (via findTweetText()) stays identical.
+   * @param {Object} param - Object containing the parent article.
+   * @param {Element} param.parentArticle - The parent tweet's article.
+   * @returns {string} Reply block ending with a newline, or '' when empty.
+   */
+  function formatReplyFromArticle({ parentArticle }) {
+    if (!parentArticle) {
+      return '';
+    }
+
+    const username = findUserName({ tweetElement: parentArticle });
+    const userId = findUserID({ tweetElement: parentArticle });
+    const text = findTweetText({ tweetElement: parentArticle });
+    const link = findLink({ tweetElement: parentArticle });
+    if (!username && !text && !link) {
+      return '';
+    }
+
+    const who = userId ? `${username} (${userId})`.trim() : username;
+    const lines = [`↩ Replying to ${who}:`];
+    if (text) {
+      lines.push(text);
+    }
+    if (link) {
+      lines.push(link);
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  /**
+   * Builds the original-tweet context for a reply.
+   *
+   * Path A: on a status page X renders the parent tweet as the article right
+   *         before the focused one, so its full text is reachable.
+   * Path B: elsewhere only the "Replying to @user" marker (and sometimes a
+   *         parent permalink) is available; the parent text is never invented.
+   * @param {Object} param - Object containing the tweet element.
+   * @param {Element} param.tweetElement - The tweet element.
+   * @returns {string} Reply block ending with a newline, or '' when not a reply.
+   */
+  function findReply({ tweetElement }) {
+    if (!tweetElement) {
+      return '';
+    }
+
+    const ownLink = findLink({ tweetElement });
+    const ownId = ownLink && ownLink.match(/\/status\/(\d+)/)?.[1];
+
+    // Path A — status page: ancestors are rendered above the focused tweet.
+    const statusId = location.pathname.match(/\/status\/(\d+)/)?.[1];
+    if (statusId && ownId === statusId) {
+      const articles = [...document.querySelectorAll('article[role="article"], article[data-testid="tweet"]')];
+      const index = articles.indexOf(tweetElement);
+      if (index > 0) {
+        const reply = formatReplyFromArticle({ parentArticle: articles[index - 1] });
+        if (reply) {
+          return reply;
+        }
+      }
+    }
+
+    // Path B — "Replying to @user" marker in the timeline / search results.
+    const marker = [...tweetElement.querySelectorAll('div, span')]
+      .filter(el => !el.closest('[data-testid="tweetText"]'))
+      .map(el => ({ el, text: (el.textContent || '').trim() }))
+      .find(({ text }) => /^(Replying to|回复|回覆)\s*@([A-Za-z0-9_]+)$/.test(text));
+    const parentHandle = marker && marker.text.match(/@([A-Za-z0-9_]+)$/)?.[1];
+    if (!parentHandle) {
+      return '';
+    }
+
+    const parts = [`↩ Replying to @${parentHandle}`];
+    const parentLink = [...tweetElement.querySelectorAll('a[href*="/status/"]')]
+      .map(a => a.href)
+      .find(link => {
+        const id = link.match(/\/status\/(\d+)/)?.[1];
+        return id && id !== ownId;
+      });
+    if (parentLink) {
+      parts.push(parentLink.replace(/\/history$/, ''));
+    }
+    return parts.join('\n') + '\n';
+  }
+
+  /**
+   * Finds the quoted tweet from a quote-tweet element.
+   * A quote tweet holds two [data-testid="tweetText"] nodes: the main text
+   * and the quoted tweet's text. Returns '' when there is no quote.
+   * @param {Object} param - Object containing the tweet element.
+   * @param {Element} param.tweetElement - The tweet element.
+   * @returns {string} Formatted quote block, or '' when absent.
+   */
+  function findQuote({ tweetElement }) {
+    const tweetTextDOMs = tweetElement.querySelectorAll('div[data-testid="tweetText"]');
+    if (tweetTextDOMs.length < 2) {
+      return '';
+    }
+
+    const quotedTextDOM = tweetTextDOMs[1];
+
+    // The quoted author's User-Name shares an ancestor with the quoted text.
+    let quoteCard = null;
+    let node = quotedTextDOM.parentElement;
+    while (node && node !== tweetElement) {
+      if (node.querySelector('div[data-testid="User-Name"]')) {
+        quoteCard = node;
+        break;
+      }
+      node = node.parentElement;
+    }
+    if (!quoteCard) {
+      return '';
+    }
+
+    // Quoted author: prefer the @handle, fall back to the display name.
+    const quotedNameDOM = quoteCard.querySelector('div[data-testid="User-Name"]');
+    let nameClone = quotedNameDOM.cloneNode(true);
+    nameClone.querySelectorAll('img').forEach(img => {
+      let altText = img.alt || '';
+      let textNode = document.createTextNode(altText);
+      img.parentNode.replaceChild(textNode, img);
+    });
+    const handleMatch = nameClone.textContent.match(/@\w+/);
+    const quotedAuthor = handleMatch ? handleMatch[0] : (nameClone.firstChild?.textContent || '');
+
+    // Quoted text: same cleaning as findTweetText.
+    let clone = quotedTextDOM.cloneNode(true);
+    clone.innerHTML = quotedTextDOM.innerHTML.replace('><br><font', '>\n\n<font');
+    clone.querySelectorAll('img').forEach(img => {
+      let altText = img.alt || '';
+      let textNode = document.createTextNode(altText);
+      img.parentNode.replaceChild(textNode, img);
+    });
+    clone.querySelectorAll('a span[aria-hidden="true"]').forEach(span => {
+      if (span.textContent === '…') {
+        span.remove();
+      }
+    });
+    const folded = !!quotedTextDOM.nextElementSibling?.matches('[data-testid="tweet-text-show-more-link"]');
+    const quotedText = handleTweetText(clone.textContent, folded);
+
+    // Quoted permalink: the status link inside the quote card, or its wrapper.
+    let quotedLink = [...quoteCard.querySelectorAll('a[href*="/status/"]')]
+      ?.map(a => a.href)
+      ?.find(link => /\/status\/\w+(\/history)?$/.test(link))
+      ?.replace(/\/history$/, '');
+    if (!quotedLink) {
+      const ancestorLink = quoteCard.closest('a[href*="/status/"]');
+      if (ancestorLink && /\/status\/\w+(\/history)?$/.test(ancestorLink.href)) {
+        quotedLink = ancestorLink.href.replace(/\/history$/, '');
+      }
+    }
+
+    const quoteLines = [`🔁 Quoting ${quotedAuthor}:`, quotedText];
+    if (quotedLink) {
+      quoteLines.push(quotedLink);
+    }
+    return quoteLines.join('\n') + '\n';
   }
 
   /**
