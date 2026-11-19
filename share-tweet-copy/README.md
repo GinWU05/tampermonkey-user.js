@@ -75,19 +75,6 @@ Recommended: **Safari + [Stay for Safari](https://apps.apple.com/app/stay-for-sa
 
 1. Install Stay from the App Store and enable it in Settings → Safari → Extensions.
 2. Open the [Greasy Fork page](https://greasyfork.org/scripts/482936-share-tweet-copy) in Safari and tap "Install this script" — Stay picks it up.
-3. **Log in to x.com in Safari before you expect the icon to show up.** This is the step people miss.
-
-> **Why you must be logged in.** When Safari is not logged in, x.com serves mobile browsers a lightweight server-rendered preview page instead of the real web app. That page has no `#react-root` and none of the hooks this script watches for (`article[role="article"]`, `[data-testid="User-Name"]`, `[data-testid="tweetText"]`), so the copy icon never appears even though Stay has injected the script correctly. Log in, reload the page, and the icon comes back.
->
-> **Symptom:** Stay shows the script as enabled on x.com, but no 📋 icon anywhere.
->
-> **One-line self-check** (iPhone: Settings → Safari → Advanced → Web Inspector; connect to a Mac over USB; Mac Safari → Develop → *your iPhone* → the x.com tab; run in the console):
->
-> ```js
-> [document.querySelectorAll('.copy-tweet-button').length, !!document.querySelector('#react-root')]
-> ```
->
-> `[0, false]` means you are on the logged-out preview page — log in. `[0, true]` means the app loaded but the script did not run — check Stay.
 
 Other iOS options, for the record:
 
