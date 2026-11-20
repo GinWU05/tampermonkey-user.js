@@ -2,7 +2,7 @@
 // @name              Share Tweet Copy
 // @name:zh-CN        推文复制分享
 // @namespace         https://screw-hand.com/
-// @version           0.4.8
+// @version           0.5.0
 // @description       Copy tweets on Twitter/X in a clean, quote-ready format for easy sharing.
 // @description:zh-CN 一键复制 Twitter/X 推文为整洁、可直接引用的格式，方便分享。
 // @author            GinWU
@@ -21,8 +21,28 @@
 (function () {
   'use strict';
 
+  const SELECTORS = {
+    article:  ['article[role="article"]', 'article.flex.flex-col.gap-1'],
+    userName: ['[data-testid="User-Name"]', 'article a[href^="/"] .font-bold'],
+    tweetText:['div[data-testid="tweetText"]', 'div.whitespace-pre-wrap[dir="auto"]'],
+    userId:   ['a[href^="/"][role="link"][tabindex="-1"]', 'article a[href^="/"] span.text-secondary']
+  };
+
+  function firstMatch(root, selectors) {
+    for (const s of selectors) {
+      const el = root.querySelector(s);
+      if (el) return el;
+    }
+  }
+
   /**
    * Change Log
+   *
+   * Version 0.5.0(2026-11-19)
+   *  - Add a "Quoting" block so quoted tweets include the quoted author, text and link.
+   *  - Add a "Replying to" block with the original tweet when replying; never invent missing parent text.
+   *  - Show the copy icon on logged-out (server-rendered) pages via a shared selector candidate table.
+   *  - On status pages only the focused tweet gets a button; cramped reply rows are skipped.
    *
    * Version 0.4.8(2026-10-03)
    *  - Count length by X's official rule (twitter-text v3): a URL counts 23, an emoji sequence is counted as a whole (weight 2), and the same count is used for both checking and cutting.
@@ -349,6 +369,10 @@
    * @param {Element} param.tweetElement - The tweet element.
    */
   function addCopyButtonToTweet({ tweetElement }) {
+    // Only tweets have a text candidate; skip SSR recommendation/related blocks.
+    if (!firstMatch(tweetElement, SELECTORS.tweetText)) {
+      return;
+    }
     if (tweetElement.querySelector('.copy-tweet-button')) {
       return;
     }
@@ -356,8 +380,12 @@
     // On status pages only the focused tweet gets a button; reply rows in the comment list don't.
     const focusedId = location.pathname.match(/\/status\/(\d+)/)?.[1];
     if (focusedId) {
-      const permalink = tweetElement.querySelector('a:has(time)[href*="/status/"]');
-      if (!permalink?.href.includes(`/status/${focusedId}`)) {
+      // SPA exposes the focused permalink via a <time> link; logged-out SSR has no <time> and the
+      // first /status/ anchor may be the quoted/media link, so accept the tweet if ANY status link
+      // points at the focused id (the focused article always links to itself).
+      const hasFocusedLink = [...tweetElement.querySelectorAll('a[href*="/status/"]')]
+        .some(a => a.href.includes(`/status/${focusedId}`));
+      if (!hasFocusedLink) {
         return;
       }
     }
@@ -395,7 +423,7 @@
       </span>
     `
 
-    let nameElement = tweetElement.querySelector('[data-testid="User-Name"]');
+    let nameElement = firstMatch(tweetElement, SELECTORS.userName);
     if (nameElement) {
       nameElement.appendChild(copyButton);
     }
@@ -411,6 +439,9 @@
    */
   function handleTweetCopyClick({ e, tweetElement }) {
     e.stopPropagation();
+    // The logged-out SSR layout places the button inside the author's profile <a>; without
+    // preventDefault a click would also trigger that link's navigation.
+    e.preventDefault();
     e.currentTarget.classList.remove('copy-failed');
 
     try {
@@ -439,17 +470,30 @@
    * @returns {string} User Name.
    */
   function findUserName({ tweetElement }) {
-    let username = tweetElement.querySelector('div[data-testid="User-Name"]').firstChild;
-    if (!username) {
+    const nameElement = firstMatch(tweetElement, SELECTORS.userName);
+    if (!nameElement) {
       return '';
     }
-    let clone = username.cloneNode(true);
-    clone.querySelectorAll('img').forEach(img => {
-      let altText = img.alt || '';
-      let textNode = document.createTextNode(altText);
-      img.parentNode.replaceChild(textNode, img);
-    });
-    return clone.textContent;
+    // SPA: the display name sits in nameElement.firstChild (an element).
+    // Logged-out SSR: nameElement is the .font-bold node and its firstChild is a Text node —
+    // cloning that text node has no querySelectorAll(), which used to throw here.
+    const first = nameElement.firstChild;
+    if (!first) {
+      return '';
+    }
+    const nameNode = first.nodeType === 1 ? first : nameElement;
+    let clone = nameNode.cloneNode(true);
+    if (clone.querySelectorAll) {
+      // The copy button is appended into the name node; drop it so its markup whitespace
+      // doesn't leak into the copied username.
+      clone.querySelectorAll('.copy-tweet-button').forEach(btn => btn.remove());
+      clone.querySelectorAll('img').forEach(img => {
+        let altText = img.alt || '';
+        let textNode = document.createTextNode(altText);
+        img.parentNode.replaceChild(textNode, img);
+      });
+    }
+    return (clone.textContent || '').trim();
   }
 
   /**
@@ -459,8 +503,11 @@
    * @returns {string} User ID.
    */
   function findUserID({ tweetElement }) {
-    let links = tweetElement.querySelectorAll('a[href^="/"][role="link"][tabindex="-1"]');
-    let userIDElement = links[links.length - 1];
+    // SPA keeps the last link (the handle); SSR falls back to the first candidate.
+    const spaLinks = tweetElement.querySelectorAll(SELECTORS.userId[0]);
+    const userIDElement = spaLinks.length
+      ? spaLinks[spaLinks.length - 1]
+      : firstMatch(tweetElement, SELECTORS.userId.slice(1));
 
     return userIDElement ? userIDElement.textContent : '';
   }
@@ -543,7 +590,7 @@
    * @returns {string} TweetText
    */
   function findTweetText({ tweetElement }) {
-    const tweetTextDOM = tweetElement.querySelector('div[data-testid="tweetText"]');
+    const tweetTextDOM = firstMatch(tweetElement, SELECTORS.tweetText);
     if (!tweetTextDOM) {
       return '';
     }
@@ -824,7 +871,7 @@
    * Observes DOM mutations to add a copy button to new tweets.
    */
   let observer = new MutationObserver(function (mutations) {
-    let articles = document.querySelectorAll('article[role="article"]');
+    let articles = document.querySelectorAll(SELECTORS.article.join(','));
     articles.forEach(function (tweetElement) {
       if (!tweetElement.querySelector('.copy-tweet-button')) {
         addCopyButtonToTweet({ tweetElement });
