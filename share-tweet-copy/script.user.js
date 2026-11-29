@@ -2,7 +2,7 @@
 // @name              Share Tweet Copy
 // @name:zh-CN        推文复制分享
 // @namespace         https://screw-hand.com/
-// @version           0.5.5
+// @version           0.5.6
 // @description       Copy tweets on Twitter/X in a clean, quote-ready format for easy sharing.
 // @description:zh-CN 一键复制 Twitter/X 推文为整洁、可直接引用的格式，方便分享。
 // @author            GinWU
@@ -66,6 +66,10 @@
 
   /**
    * Change Log
+   *
+   * Version 0.5.6(2026-11-30)
+   *  - Use the emoji presentation `↩️` (U+21A9 U+FE0F) for the reply marker instead of the
+   *    plain text arrow `↩`, so terminals that honour the variation selector draw it as emoji.
    *
    * Version 0.5.5(2026-11-30)
    *  - Put the reply marker at the start of the commenter's line (`↩ Name (@handle)`) instead
@@ -813,7 +817,7 @@
       const articles = [...document.querySelectorAll('article[role="article"], article[data-testid="tweet"]')];
       const index = articles.indexOf(tweetElement);
       if (index > 0) {
-        return '\u21A9 ';
+        return '\u21A9\uFE0F ';
       }
     }
 
@@ -822,7 +826,7 @@
       .filter(el => !el.closest('[data-testid="tweetText"]'))
       .map(el => (el.textContent || '').trim())
       .find(text => /^(Replying to|回复|回覆)\s*@([A-Za-z0-9_]+)$/.test(text));
-    return marker ? '\u21A9 ' : '';
+    return marker ? '\u21A9\uFE0F ' : '';
   }
 
   /**
