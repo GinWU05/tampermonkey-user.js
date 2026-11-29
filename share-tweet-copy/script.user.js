@@ -2,7 +2,7 @@
 // @name              Share Tweet Copy
 // @name:zh-CN        推文复制分享
 // @namespace         https://screw-hand.com/
-// @version           0.5.1
+// @version           0.5.2
 // @description       Copy tweets on Twitter/X in a clean, quote-ready format for easy sharing.
 // @description:zh-CN 一键复制 Twitter/X 推文为整洁、可直接引用的格式，方便分享。
 // @author            GinWU
@@ -36,7 +36,46 @@
   }
 
   /**
+   * Picks the node the copy button is appended to. Starts from the name row, then walks up past
+   * anything that would clip the button (`overflow` other than visible) and past the author <a>,
+   * so the button stays visible instead of being cut off or nested inside a link.
+   * @param {Object} param - Object containing the tweet element.
+   * @param {Element} param.tweetElement - The tweet element.
+   * @returns {Element|undefined} The node to append the button to.
+   */
+  function findButtonHost({ tweetElement }) {
+    const start = firstMatch(tweetElement, SELECTORS.userName);
+    if (!start) return;
+    let host = start;
+    while (host && host !== tweetElement && (clipsOverflow(host) || host.tagName === 'A')) {
+      host = host.parentElement;
+    }
+    return host && host !== tweetElement ? host : start;
+  }
+
+  /**
+   * True when an element clips its own content (`overflow` other than visible), e.g. the
+   * Tailwind `truncate` box that holds the author name on logged-out server-rendered pages.
+   * @param {Element} el - Element to inspect.
+   * @returns {boolean} Whether the element clips overflowing children.
+   */
+  function clipsOverflow(el) {
+    const s = getComputedStyle(el);
+    return [s.overflow, s.overflowX, s.overflowY].some(v => v && v !== 'visible');
+  }
+
+  /**
    * Change Log
+   *
+   * Version 0.5.2(2026-11-30)
+   *  - Rework the copy order to match the simplified web layout: the quoted tweet sits above
+   *    the main tweet, the reply/parent context sits below it, and each block keeps its own
+   *    author, text and permalink together instead of being split by another block.
+   *  - Drop the leading/trailing blank lines an empty {{quote}} or {{reply}} used to leave.
+   *  - Fix the copy button being invisible on logged-out pages: it was appended inside a
+   *    Tailwind `truncate` box (overflow: hidden) as a nested child of the author <a>, and the
+   *    absolute /status/ offset threw it off-screen. SSR now inserts it into a non-clipping
+   *    ancestor and keeps it in normal flow.
    *
    * Version 0.5.1(2026-11-30)
    *  - Count media by type: photos, videos and GIFs are now reported separately
@@ -366,18 +405,22 @@
 
   /**
    * User-defined template for formatting tweet data.
+   *
+   * Stack order follows the simplified web layout: the quoted tweet sits ABOVE the main
+   * tweet, and the reply/parent context sits BELOW it. Each block keeps its own author,
+   * text and permalink together, so no other block can be wedged between them.
    */
   const UserTemplate = ENV.USER_TEMPLATE || [
+    `{{quote}}`,
     `{{username}} ({{userId}})`,
     ``,
-    `{{reply}}`,
     `{{tweetText}}`,
-    ``,
-    `{{quote}}`,
     ``,
     `{{mediaCount}}`,
     ``,
-    `{{link}}`
+    `{{link}}`,
+    ``,
+    `{{reply}}`
   ].join('\n')
 
   /**
@@ -410,7 +453,13 @@
     let copyButton = document.createElement('button');
     copyButton.className = 'copy-tweet-button';
 
-    applyFocusedTweetButtonStyle({ copyButton, focusedId });
+    // Where the button can actually live is decided below, from the host node's own layout;
+    // logged-out SSR nests the name inside a Tailwind `truncate` box (overflow: hidden) that
+    // would clip the button away completely.
+    const host = findButtonHost({ tweetElement });
+    const hostIsSpaNameRow = !!(host && host.closest && host.closest('[data-testid="User-Name"]'));
+
+    applyFocusedTweetButtonStyle({ copyButton, focusedId, isServerRendered: !hostIsSpaNameRow });
 
     copyButton.innerHTML = /*html*/`
       <span data-text-initial="Copy to clipboard" data-text-end="Copied" data-text-failed="Copy failed, open the console for details!" class="tooltip"></span>
@@ -440,9 +489,8 @@
       </span>
     `
 
-    let nameElement = firstMatch(tweetElement, SELECTORS.userName);
-    if (nameElement) {
-      nameElement.appendChild(copyButton);
+    if (host) {
+      host.appendChild(copyButton);
     }
 
     copyButton.addEventListener('click', e => handleTweetCopyClick({ e, tweetElement }));
@@ -881,7 +929,9 @@
       return match;
     });
     formatted = formatted.replace(/\n{3,}/g, '\n\n')
-    return formatted;
+    // An absent {{quote}} sits at the very top of the template and would leave a leading
+    // blank line; trimming also drops the trailing blank when {{reply}} is empty.
+    return formatted.trim();
   }
 
   /**
@@ -902,8 +952,10 @@
 
   // FIXME Temporary workaround: the /status/ layout puts the button row at a different offset.
   // Keep the offset declarative in `copyBtnStyle` so it can be adjusted with the other button CSS.
-  const applyFocusedTweetButtonStyle = ({ copyButton, focusedId }) => {
-    if (focusedId) {
+  const applyFocusedTweetButtonStyle = ({ copyButton, focusedId, isServerRendered }) => {
+    // Server-rendered pages have no positioned ancestor near the name row, so an absolute
+    // offset throws the button far off-screen; there it stays in normal flow instead.
+    if (focusedId && !isServerRendered) {
       copyButton.classList.add('copy-tweet-button--focused-tweet');
     }
   }
