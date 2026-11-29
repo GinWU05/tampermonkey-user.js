@@ -2,7 +2,7 @@
 // @name              Share Tweet Copy
 // @name:zh-CN        推文复制分享
 // @namespace         https://screw-hand.com/
-// @version           0.5.2
+// @version           0.5.3
 // @description       Copy tweets on Twitter/X in a clean, quote-ready format for easy sharing.
 // @description:zh-CN 一键复制 Twitter/X 推文为整洁、可直接引用的格式，方便分享。
 // @author            GinWU
@@ -66,6 +66,12 @@
 
   /**
    * Change Log
+   *
+   * Version 0.5.3(2026-11-30)
+   *  - Correct the block order to mirror the page: on a reply page the parent tweet comes
+   *    first and the focused tweet below it; on a quote page the quoting tweet comes first
+   *    and the quoted card below it. The main tweet stays one atomic block
+   *    (author -> text -> media -> permalink) so nothing is wedged inside it.
    *
    * Version 0.5.2(2026-11-30)
    *  - Rework the copy order to match the simplified web layout: the quoted tweet sits above
@@ -411,7 +417,7 @@
    * text and permalink together, so no other block can be wedged between them.
    */
   const UserTemplate = ENV.USER_TEMPLATE || [
-    `{{quote}}`,
+    `{{reply}}`,
     `{{username}} ({{userId}})`,
     ``,
     `{{tweetText}}`,
@@ -420,7 +426,7 @@
     ``,
     `{{link}}`,
     ``,
-    `{{reply}}`
+    `{{quote}}`
   ].join('\n')
 
   /**
