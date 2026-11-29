@@ -775,17 +775,39 @@
     const folded = !!quotedTextDOM.nextElementSibling?.matches('[data-testid="tweet-text-show-more-link"]');
     const quotedText = handleTweetText(clone.textContent, folded);
 
-    // Quoted permalink: the status link inside the quote card, or its wrapper.
-    let quotedLink = [...quoteCard.querySelectorAll('a[href*="/status/"]')]
-      ?.map(a => a.href)
-      ?.find(link => /\/status\/\w+(\/history)?$/.test(link))
-      ?.replace(/\/history$/, '');
-    if (!quotedLink) {
-      const ancestorLink = quoteCard.closest('a[href*="/status/"]');
-      if (ancestorLink && /\/status\/\w+(\/history)?$/.test(ancestorLink.href)) {
-        quotedLink = ancestorLink.href.replace(/\/history$/, '');
+    // Quoted permalink: a status link owned by the quoted card. Never climb out into the outer
+    // tweet — its own timestamp link also ends in /status/<id> and would be copied as the quote.
+    const ownStatusId = (() => {
+      const ownLink = tweetElement.querySelector('a[href*="/status/"] time')?.closest('a')?.href
+        || location.href;
+      return ownLink.match(/\/status\/(\d+)/)?.[1];
+    })();
+    const isOtherStatusLink = href => {
+      const id = href.match(/\/status\/(\d+)/)?.[1];
+      return !!id && id !== ownStatusId;
+    };
+
+    const linksToScan = [...quoteCard.querySelectorAll('a[href*="/status/"]')];
+    if (!linksToScan.some(a => isOtherStatusLink(a.href))) {
+      // Older layouts wrap the whole card in an <a>. Walk up only while still inside the quote
+      // card, stopping at the ancestor that also holds the main tweet text.
+      const mainTextDOM = tweetTextDOMs[0];
+      let wrapper = quoteCard.parentElement;
+      while (wrapper && wrapper !== tweetElement && !wrapper.contains(mainTextDOM)) {
+        if (wrapper.matches('a[href*="/status/"]')) {
+          linksToScan.push(wrapper);
+          break;
+        }
+        wrapper = wrapper.parentElement;
       }
     }
+
+    // `/photo/1` and `/history` both point at the quoted status itself, so trim them.
+    const quotedLink = linksToScan
+      .map(a => a.href)
+      .find(isOtherStatusLink)
+      ?.replace(/\/(photo|video)\/\d+$/, '')
+      .replace(/\/history$/, '');
 
     const quoteLines = [`🔁 Quoting ${quotedAuthor}:`, quotedText];
     if (quotedLink) {
