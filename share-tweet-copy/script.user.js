@@ -2,7 +2,7 @@
 // @name              Share Tweet Copy
 // @name:zh-CN        推文复制分享
 // @namespace         https://screw-hand.com/
-// @version           0.5.7
+// @version           0.5.9
 // @description       Copy tweets on Twitter/X in a clean, quote-ready format for easy sharing.
 // @description:zh-CN 一键复制 Twitter/X 推文为整洁、可直接引用的格式，方便分享。
 // @author            GinWU
@@ -36,6 +36,22 @@
   }
 
   /**
+   * Drops a trailing relative-time segment from a display name, e.g. `WuWu Universe·1小时`
+   * or `Name·2h`. Only a trailing `·` followed by a recognised time shape is removed, so a
+   * legitimate name that merely contains a middle dot survives.
+   * @param {string} text - Raw display name text.
+   * @returns {string} Display name without the trailing time marker.
+   */
+  function stripRelativeTime(text) {
+    const TIME_SUFFIX = /\s*[·•]\s*(刚刚|刚才|今天|昨天|前天|\d+\s*(秒|分钟|小时|天|周|个月|年|秒钟)|\d+\s*(s|m|h|d|w|y)|\d{1,2}\s*月\s*\d{1,2}\s*日|\d{4}\s*年\s*\d{1,2}\s*月)\s*$/i;
+    let out = (text || '').trim();
+    while (TIME_SUFFIX.test(out)) {
+      out = out.replace(TIME_SUFFIX, '').trim();
+    }
+    return out;
+  }
+
+  /**
    * Picks the node the copy button is appended to. Starts from the name row, then walks up past
    * anything that would clip the button (`overflow` other than visible) and past the author <a>,
    * so the button stays visible instead of being cut off or nested inside a link.
@@ -66,6 +82,15 @@
 
   /**
    * Change Log
+   *
+   * Version 0.5.9(2026-11-30)
+   *  - Keep exactly one link in the output: the focused tweet's own permalink. The parent block
+   *    on replies and the quoted block on quote tweets now carry author + text only, so there is
+   *    never a second URL to click by mistake.
+   *
+   * Version 0.5.8(2026-11-30)
+   *  - Drop a trailing relative-time segment (`·1小时`, `·2h`, `·昨天`) from author names, so the
+   *    signature stays `Name (@handle)` and only a recognised trailing time shape is removed.
    *
    * Version 0.5.7(2026-11-30)
    *  - Unify the quoted author with the rest of the output: `🔁 Quoting Name (@handle)` instead
@@ -584,7 +609,7 @@
         img.parentNode.replaceChild(textNode, img);
       });
     }
-    return (clone.textContent || '').trim();
+    return stripRelativeTime((clone.textContent || '').trim());
   }
 
   /**
@@ -727,17 +752,15 @@
     }
 
     const who = userId ? `${username} (${userId})`.trim() : username;
-    // The parent is rendered as its own block (author, text, permalink); the "replying"
-    // marker belongs to the commenter, see findReplyTo().
+    // The parent is rendered as its own block (author + text). Its permalink is deliberately
+    // omitted: the copy already ends with this tweet's own link, and a second one invites
+    // people to share the wrong tweet.
     const lines = [];
     if (who) {
       lines.push(who, '');
     }
     if (text) {
-      lines.push(text, '');
-    }
-    if (link) {
-      lines.push(link);
+      lines.push(text);
     }
     return lines.length ? lines.join('\n') + '\n' : '';
   }
@@ -784,20 +807,8 @@
       return '';
     }
 
-    const parts = [];
-    if (parentHandle) {
-      parts.push(`@${parentHandle}`, '');
-    }
-    const parentLink = [...tweetElement.querySelectorAll('a[href*="/status/"]')]
-      .map(a => a.href)
-      .find(link => {
-        const id = link.match(/\/status\/(\d+)/)?.[1];
-        return id && id !== ownId;
-      });
-    if (parentLink) {
-      parts.push(parentLink.replace(/\/history$/, ''));
-    }
-    return parts.length ? parts.join('\n') + '\n' : '';
+    // No permalink here either — the parent's link is intentionally left out.
+    return parentHandle ? `@${parentHandle}\n` : '';
   }
 
   /**
@@ -876,7 +887,7 @@
     const nameText = (nameClone.textContent || '').replace(/\s+/g, ' ').trim();
     const handleMatch = nameText.match(/@\w+/);
     const quotedHandle = handleMatch ? handleMatch[0] : '';
-    const quotedDisplayName = quotedHandle ? nameText.replace(quotedHandle, '').trim() : nameText;
+    const quotedDisplayName = stripRelativeTime(quotedHandle ? nameText.replace(quotedHandle, '').trim() : nameText);
     const quotedAuthor = quotedDisplayName && quotedHandle
       ? `${quotedDisplayName} (${quotedHandle})`
       : (quotedHandle || quotedDisplayName);
@@ -897,44 +908,10 @@
     const folded = !!quotedTextDOM.nextElementSibling?.matches('[data-testid="tweet-text-show-more-link"]');
     const quotedText = handleTweetText(clone.textContent, folded);
 
-    // Quoted permalink: a status link owned by the quoted card. Never climb out into the outer
-    // tweet — its own timestamp link also ends in /status/<id> and would be copied as the quote.
-    const ownStatusId = (() => {
-      const ownLink = tweetElement.querySelector('a[href*="/status/"] time')?.closest('a')?.href
-        || location.href;
-      return ownLink.match(/\/status\/(\d+)/)?.[1];
-    })();
-    const isOtherStatusLink = href => {
-      const id = href.match(/\/status\/(\d+)/)?.[1];
-      return !!id && id !== ownStatusId;
-    };
-
-    const linksToScan = [...quoteCard.querySelectorAll('a[href*="/status/"]')];
-    if (!linksToScan.some(a => isOtherStatusLink(a.href))) {
-      // Older layouts wrap the whole card in an <a>. Walk up only while still inside the quote
-      // card, stopping at the ancestor that also holds the main tweet text.
-      const mainTextDOM = tweetTextDOMs[0];
-      let wrapper = quoteCard.parentElement;
-      while (wrapper && wrapper !== tweetElement && !wrapper.contains(mainTextDOM)) {
-        if (wrapper.matches('a[href*="/status/"]')) {
-          linksToScan.push(wrapper);
-          break;
-        }
-        wrapper = wrapper.parentElement;
-      }
-    }
-
-    // `/photo/1` and `/history` both point at the quoted status itself, so trim them.
-    const quotedLink = linksToScan
-      .map(a => a.href)
-      .find(isOtherStatusLink)
-      ?.replace(/\/(photo|video)\/\d+$/, '')
-      .replace(/\/history$/, '');
+    // The quoted tweet's own permalink is intentionally omitted: the copy ends with this
+    // tweet's link, and two links make it easy to share the wrong one.
 
     const quoteLines = [`🔁 Quoting ${quotedAuthor}:`, quotedText];
-    if (quotedLink) {
-      quoteLines.push(quotedLink);
-    }
     return quoteLines.join('\n') + '\n';
   }
 
