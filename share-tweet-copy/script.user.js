@@ -2,7 +2,7 @@
 // @name              Share Tweet Copy
 // @name:zh-CN        推文复制分享
 // @namespace         https://screw-hand.com/
-// @version           0.5.3
+// @version           0.5.4
 // @description       Copy tweets on Twitter/X in a clean, quote-ready format for easy sharing.
 // @description:zh-CN 一键复制 Twitter/X 推文为整洁、可直接引用的格式，方便分享。
 // @author            GinWU
@@ -66,6 +66,12 @@
 
   /**
    * Change Log
+   *
+   * Version 0.5.4(2026-11-30)
+   *  - Move the "replying to" marker off the parent and onto the commenter: the parent tweet
+   *    is now a plain block (author, text, permalink) and the commenter's author line carries
+   *    `↩ Replying to <author>`. New {{replyTo}} placeholder for custom templates.
+   *  - Trailing spaces left by an empty {{replyTo}} are stripped per line.
    *
    * Version 0.5.3(2026-11-30)
    *  - Correct the block order to mirror the page: on a reply page the parent tweet comes
@@ -404,6 +410,7 @@
     userId: ({ tweetElement }) => findUserID({ tweetElement }),
     tweetText: ({ tweetElement }) => findTweetText({ tweetElement }),
     reply: ({ tweetElement }) => findReply({ tweetElement }),
+    replyTo: ({ tweetElement }) => findReplyTo({ tweetElement }),
     quote: ({ tweetElement }) => findQuote({ tweetElement }),
     mediaCount: ({ tweetElement }) => findMediaCount({ tweetElement }),
     link: ({ tweetElement }) => findLink({ tweetElement })
@@ -412,13 +419,13 @@
   /**
    * User-defined template for formatting tweet data.
    *
-   * Stack order follows the simplified web layout: the quoted tweet sits ABOVE the main
-   * tweet, and the reply/parent context sits BELOW it. Each block keeps its own author,
-   * text and permalink together, so no other block can be wedged between them.
+   * The parent tweet sits above (its own block), the commenter carries the "replying to"
+   * marker on its author line, and the quoted tweet sits below (its own block).
+   * Each block keeps its own author, text and permalink together.
    */
   const UserTemplate = ENV.USER_TEMPLATE || [
     `{{reply}}`,
-    `{{username}} ({{userId}})`,
+    `{{username}} ({{userId}}) {{replyTo}}`,
     ``,
     `{{tweetText}}`,
     ``,
@@ -707,14 +714,19 @@
     }
 
     const who = userId ? `${username} (${userId})`.trim() : username;
-    const lines = [`↩ Replying to ${who}:`];
+    // The parent is rendered as its own block (author, text, permalink); the "replying"
+    // marker belongs to the commenter, see findReplyTo().
+    const lines = [];
+    if (who) {
+      lines.push(who, '');
+    }
     if (text) {
-      lines.push(text);
+      lines.push(text, '');
     }
     if (link) {
       lines.push(link);
     }
-    return lines.join('\n') + '\n';
+    return lines.length ? lines.join('\n') + '\n' : '';
   }
 
   /**
@@ -759,7 +771,7 @@
       return '';
     }
 
-    const parts = [`↩ Replying to @${parentHandle}`];
+    const parts = [];
     const parentLink = [...tweetElement.querySelectorAll('a[href*="/status/"]')]
       .map(a => a.href)
       .find(link => {
@@ -769,7 +781,47 @@
     if (parentLink) {
       parts.push(parentLink.replace(/\/history$/, ''));
     }
-    return parts.join('\n') + '\n';
+    return parts.length ? parts.join('\n') + '\n' : '';
+  }
+
+  /**
+   * Builds the "replying to" marker that belongs to the commenter, not to the parent.
+   * Returns e.g. `↩ Replying to Xiaowen (@ixiaowenz)`, or '' when the tweet is not a reply.
+   * @param {Object} param - Object containing the tweet element.
+   * @param {Element} param.tweetElement - The tweet element.
+   * @returns {string} Marker without a trailing newline.
+   */
+  function findReplyTo({ tweetElement }) {
+    if (!tweetElement) {
+      return '';
+    }
+
+    const ownLink = findLink({ tweetElement });
+    const ownId = ownLink && ownLink.match(/\/status\/(\d+)/)?.[1];
+
+    // Path A — status page: the parent article sits right before the focused tweet.
+    const statusId = location.pathname.match(/\/status\/(\d+)/)?.[1];
+    if (statusId && ownId === statusId) {
+      const articles = [...document.querySelectorAll('article[role="article"], article[data-testid="tweet"]')];
+      const index = articles.indexOf(tweetElement);
+      if (index > 0) {
+        const parent = articles[index - 1];
+        const name = findUserName({ tweetElement: parent });
+        const id = findUserID({ tweetElement: parent });
+        if (name || id) {
+          const who = id ? `${name} (${id})`.trim() : name;
+          return `\u21A9 Replying to ${who}`;
+        }
+      }
+    }
+
+    // Path B — timeline / search: only a "Replying to @user" marker is available.
+    const marker = [...tweetElement.querySelectorAll('div, span')]
+      .filter(el => !el.closest('[data-testid="tweetText"]'))
+      .map(el => (el.textContent || '').trim())
+      .find(text => /^(Replying to|回复|回覆)\s*@([A-Za-z0-9_]+)$/.test(text));
+    const parentHandle = marker && marker.match(/@([A-Za-z0-9_]+)$/)?.[1];
+    return parentHandle ? `\u21A9 Replying to @${parentHandle}` : '';
   }
 
   /**
@@ -934,7 +986,7 @@
       }
       return match;
     });
-    formatted = formatted.replace(/\n{3,}/g, '\n\n')
+    formatted = formatted.replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n')
     // An absent {{quote}} sits at the very top of the template and would leave a leading
     // blank line; trimming also drops the trailing blank when {{reply}} is empty.
     return formatted.trim();
