@@ -2,7 +2,7 @@
 // @name              Share Tweet Copy
 // @name:zh-CN        推文复制分享
 // @namespace         https://screw-hand.com/
-// @version           0.5.0
+// @version           0.5.1
 // @description       Copy tweets on Twitter/X in a clean, quote-ready format for easy sharing.
 // @description:zh-CN 一键复制 Twitter/X 推文为整洁、可直接引用的格式，方便分享。
 // @author            GinWU
@@ -37,6 +37,15 @@
 
   /**
    * Change Log
+   *
+   * Version 0.5.1(2026-11-30)
+   *  - Count media by type: photos, videos and GIFs are now reported separately
+   *    ("📷 2 photos · 🎬 1 video · 🎞️ 1 GIF") instead of all being merged into "N media".
+   *  - Fix video/GIF tweets being counted as photos: a player also renders a poster `tweetPhoto`,
+   *    so the poster frames are subtracted from the photo count.
+   *  - Detect GIFs by the player's "GIF" badge, not by the (translated) aria-label.
+   *  - /status/ button offset moved into a `.copy-tweet-button--focused-tweet` style instead of
+   *    being written as an inline style, and a dead local flag was removed.
    *
    * Version 0.5.0(2026-11-19)
    *  - Add a "Quoting" block so quoted tweets include the quoted author, text and link.
@@ -198,6 +207,14 @@
 
   *:has(+ .copy-tweet-button) {
     margin-right: 8px !important;
+  }
+
+  /* On /status/ pages the focused tweet's name row is laid out differently, so the button needs
+     a manual offset to line up with the rest of the action bar. */
+  .copy-tweet-button--focused-tweet {
+    position: absolute;
+    top: -2px;
+    right: calc(-1 * (var(--button-diameter) + 8px));
   }
 
   .tooltip {
@@ -393,7 +410,7 @@
     let copyButton = document.createElement('button');
     copyButton.className = 'copy-tweet-button';
 
-    handleTempStyleStatusPage({ copyButton });
+    applyFocusedTweetButtonStyle({ copyButton, focusedId });
 
     copyButton.innerHTML = /*html*/`
       <span data-text-initial="Copy to clipboard" data-text-end="Copied" data-text-failed="Copy failed, open the console for details!" class="tooltip"></span>
@@ -784,22 +801,33 @@
    * @returns {string} media count.
    */
   function findMediaCount({ tweetElement }) {
-    let cameraEmoji = '\u{1F4F7}';
+    const photoIcon = '\u{1F4F7}';   // 📷
+    const videoIcon = '\u{1F3AC}';   // 🎬
+    const gifIcon = '\u{1F39E}\u{FE0F}'; // 🎞️
 
-    // FIXME: bad design, this a build-in template, but need to number of judgments.
-    // ===
-    const tweetPhoto = tweetElement.querySelectorAll('div[data-testid="tweetPhoto"]')?.length || 0;
-    const cardLink = tweetElement.querySelectorAll('div[data-testid^="card"] a[href*="https://t.co"]')?.length || 0;
-    const mediaCount = tweetPhoto + cardLink;
-    let mediaWord = 'media'
-    if (!mediaCount) {
-      return '';
-    }
-    if (mediaCount > 1) {
-      mediaWord += 's'
-    }
-    return `${cameraEmoji} ${mediaCount} ${mediaWord}`;
-    // ===
+    // A video / GIF is rendered as a `videoComponent` that also carries one `tweetPhoto`
+    // (its poster frame), so raw `tweetPhoto` counts must subtract the players.
+    const videoComponents = [...tweetElement.querySelectorAll('div[data-testid="videoComponent"]')];
+
+    // A GIF is a `videoComponent` with a literal "GIF" badge. The badge text is a format
+    // name (not localised), unlike the player's aria-label, which is translated per UI language.
+    const isGif = vc => [...vc.querySelectorAll('*')].some(el =>
+      el.children.length === 0 && (el.textContent || '').trim().toUpperCase() === 'GIF');
+    const gifCount = videoComponents.filter(isGif).length;
+    const videoCount = videoComponents.length - gifCount;
+
+    const posterCount = tweetElement.querySelectorAll('div[data-testid="tweetPhoto"]')?.length || 0;
+    const photoCount = Math.max(0, posterCount - videoComponents.length);
+    const cardLinkCount = tweetElement.querySelectorAll('div[data-testid^="card"] a[href*="https://t.co"]')?.length || 0;
+
+    const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+    const parts = [];
+    if (photoCount) parts.push(`${photoIcon} ${plural(photoCount, 'photo')}`);
+    if (videoCount) parts.push(`${videoIcon} ${plural(videoCount, 'video')}`);
+    if (gifCount) parts.push(`${gifIcon} ${plural(gifCount, 'GIF')}`);
+    if (cardLinkCount) parts.push(`\u{1F517} ${plural(cardLinkCount, 'link')}`); // 🔗
+
+    return parts.join(' · ');
   }
 
   /**
@@ -850,20 +878,11 @@
     });
   }
 
-  // FIXME Temporary solution to solve the problem of /status/ web style misalignment
-  const handleTempStyleStatusPage = ({ copyButton }) => {
-    let executed = false;
-
-    if (window.location.href.indexOf('/status/') > 0 && !executed) {
-      executed = true;
-
-      const tempStyle = /*css*/`
-        position: absolute;
-        top: -2px;
-        right: calc(-1 * (var(--button-diameter) + 8px));
-      `;
-
-      copyButton.setAttribute('style', tempStyle);
+  // FIXME Temporary workaround: the /status/ layout puts the button row at a different offset.
+  // Keep the offset declarative in `copyBtnStyle` so it can be adjusted with the other button CSS.
+  const applyFocusedTweetButtonStyle = ({ copyButton, focusedId }) => {
+    if (focusedId) {
+      copyButton.classList.add('copy-tweet-button--focused-tweet');
     }
   }
 
