@@ -2,7 +2,7 @@
 // @name              Share Tweet Copy
 // @name:zh-CN        推文复制分享
 // @namespace         https://screw-hand.com/
-// @version           0.5.6
+// @version           0.5.7
 // @description       Copy tweets on Twitter/X in a clean, quote-ready format for easy sharing.
 // @description:zh-CN 一键复制 Twitter/X 推文为整洁、可直接引用的格式，方便分享。
 // @author            GinWU
@@ -66,6 +66,10 @@
 
   /**
    * Change Log
+   *
+   * Version 0.5.7(2026-11-30)
+   *  - Unify the quoted author with the rest of the output: `🔁 Quoting Name (@handle)` instead
+   *    of a bare `@handle`. Falls back to whichever half exists when the name row is partial.
    *
    * Version 0.5.6(2026-11-30)
    *  - Use the emoji presentation `↩️` (U+21A9 U+FE0F) for the reply marker instead of the
@@ -867,8 +871,15 @@
       let textNode = document.createTextNode(altText);
       img.parentNode.replaceChild(textNode, img);
     });
-    const handleMatch = nameClone.textContent.match(/@\w+/);
-    const quotedAuthor = handleMatch ? handleMatch[0] : (nameClone.firstChild?.textContent || '');
+    // Keep the same `Name (@handle)` shape used by the main and parent blocks, so the quoted
+    // author never shows up as a bare @handle.
+    const nameText = (nameClone.textContent || '').replace(/\s+/g, ' ').trim();
+    const handleMatch = nameText.match(/@\w+/);
+    const quotedHandle = handleMatch ? handleMatch[0] : '';
+    const quotedDisplayName = quotedHandle ? nameText.replace(quotedHandle, '').trim() : nameText;
+    const quotedAuthor = quotedDisplayName && quotedHandle
+      ? `${quotedDisplayName} (${quotedHandle})`
+      : (quotedHandle || quotedDisplayName);
 
     // Quoted text: same cleaning as findTweetText.
     let clone = quotedTextDOM.cloneNode(true);
