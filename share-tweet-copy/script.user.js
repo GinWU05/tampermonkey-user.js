@@ -2,7 +2,7 @@
 // @name              Share Tweet Copy
 // @name:zh-CN        推文复制分享
 // @namespace         https://screw-hand.com/
-// @version           0.5.4
+// @version           0.5.5
 // @description       Copy tweets on Twitter/X in a clean, quote-ready format for easy sharing.
 // @description:zh-CN 一键复制 Twitter/X 推文为整洁、可直接引用的格式，方便分享。
 // @author            GinWU
@@ -66,6 +66,11 @@
 
   /**
    * Change Log
+   *
+   * Version 0.5.5(2026-11-30)
+   *  - Put the reply marker at the start of the commenter's line (`↩ Name (@handle)`) instead
+   *    of after the author, and stop repeating the parent author there — the parent block
+   *    above already names it. Timeline replies keep the parent handle in their own block.
    *
    * Version 0.5.4(2026-11-30)
    *  - Move the "replying to" marker off the parent and onto the commenter: the parent tweet
@@ -425,7 +430,7 @@
    */
   const UserTemplate = ENV.USER_TEMPLATE || [
     `{{reply}}`,
-    `{{username}} ({{userId}}) {{replyTo}}`,
+    `{{replyTo}}{{username}} ({{userId}})`,
     ``,
     `{{tweetText}}`,
     ``,
@@ -772,6 +777,9 @@
     }
 
     const parts = [];
+    if (parentHandle) {
+      parts.push(`@${parentHandle}`, '');
+    }
     const parentLink = [...tweetElement.querySelectorAll('a[href*="/status/"]')]
       .map(a => a.href)
       .find(link => {
@@ -805,13 +813,7 @@
       const articles = [...document.querySelectorAll('article[role="article"], article[data-testid="tweet"]')];
       const index = articles.indexOf(tweetElement);
       if (index > 0) {
-        const parent = articles[index - 1];
-        const name = findUserName({ tweetElement: parent });
-        const id = findUserID({ tweetElement: parent });
-        if (name || id) {
-          const who = id ? `${name} (${id})`.trim() : name;
-          return `\u21A9 Replying to ${who}`;
-        }
+        return '\u21A9 ';
       }
     }
 
@@ -820,8 +822,7 @@
       .filter(el => !el.closest('[data-testid="tweetText"]'))
       .map(el => (el.textContent || '').trim())
       .find(text => /^(Replying to|回复|回覆)\s*@([A-Za-z0-9_]+)$/.test(text));
-    const parentHandle = marker && marker.match(/@([A-Za-z0-9_]+)$/)?.[1];
-    return parentHandle ? `\u21A9 Replying to @${parentHandle}` : '';
+    return marker ? '\u21A9 ' : '';
   }
 
   /**
