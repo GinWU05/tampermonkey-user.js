@@ -24,16 +24,16 @@
  * Version 1.0.0(2026-12-07)
  *  - BREAKING: Rewrite DOM selectors, button injection, and extractors from scratch for X's New
  *    Desktop UI (`x-web`, Tailwind + Base UI). Legacy `rweb` Desktop UI support ends at v0.5.9.
- *  - Anchor the copy button inside the tweet header's top-right utility row (next to the `...`
- *    menu trigger) with left-aligned tooltips and `html[data-theme="dark"|"dim"]` theming,
- *    eliminating legacy `/status/` absolute-offset hacks.
- *  - Scope text, permalink, and media extraction strictly to the main tweet (excluding nested
- *    `[data-slot="embedded-tweet-frame"]` quote tweets), strip inline "Show more" buttons inside
- *    folded tweets, and deduplicate link preview card URLs.
- *  - Fix a bogus `@handle` / `↩️ ` prefix on a `/status/` page caused by the reply composer's
- *    "回复 @author" placeholder being read as a "Replying to" marker.
- *  - Hide the copy button on replies (thread continuations) in timelines and profiles for now;
- *    replies opened on their own `/status/` page still get it.
+ *  - Place the copy button beside the `...` menu in the tweet header (timeline and `/status/`
+ *    pages alike), with left-aligned tooltips and `html[data-theme="dark"|"dim"]` theming.
+ *  - Scope text, permalink, and `{{mediaCount}}` strictly to the main tweet, so media inside an
+ *    embedded quote tweet is no longer counted; strip the inline "Show more" button from folded
+ *    long tweets; deduplicate link preview card URLs.
+ *  - Reply tweets: copying a reply opened on its own `/status/` page works as before (parent block
+ *    plus `↩️` prefix), and no longer picks up the reply composer's "回复 @author" placeholder as a
+ *    bogus reply marker.
+ *  - Replies (thread continuations) in timelines and profiles show no copy button for now; open
+ *    the reply's own `/status/` page to copy it.
  *
  * Version 0.5.9(2026-11-30)
  *  - Keep exactly one link in the output: the focused tweet's own permalink. The parent block
