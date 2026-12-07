@@ -30,6 +30,8 @@
  *  - Scope text, permalink, and media extraction strictly to the main tweet (excluding nested
  *    `[data-slot="embedded-tweet-frame"]` quote tweets), strip inline "Show more" buttons inside
  *    folded tweets, and deduplicate link preview card URLs.
+ *  - Fix a bogus `@handle` / `↩️ ` prefix on a `/status/` page caused by the reply composer's
+ *    "回复 @author" placeholder being read as a "Replying to" marker.
  *
  * Version 0.5.9(2026-11-30)
  *  - Keep exactly one link in the output: the focused tweet's own permalink. The parent block
@@ -843,6 +845,22 @@
   }
 
   /**
+   * Finds the "Replying to @user" marker text of a tweet, if present.
+   * Skips the tweet body and any reply composer: on a `/status/` page the focused tweet
+   * contains a reply form whose placeholder reads "回复 @author" / "Reply to @author",
+   * which must not be mistaken for a reply marker.
+   * @param {Object} param
+   * @param {Element} param.tweetElement
+   * @returns {string|undefined} Marker text such as `回复 @handle`.
+   */
+  function findReplyingToMarker({ tweetElement }) {
+    return queryMainAll(tweetElement, 'div, span')
+      .filter(el => !el.closest(`${SELECTORS.tweetText}, form, [contenteditable], [role="textbox"]`))
+      .map(el => (el.textContent || '').trim())
+      .find(text => /^(Replying to|回复|回覆)\s*@([A-Za-z0-9_]+)$/.test(text));
+  }
+
+  /**
    * Builds the original-tweet context for a reply.
    * Path A (status page): the parent article sits right before the focused tweet.
    * Path B (timeline): fallback to the "Replying to @user" marker when present.
@@ -870,10 +888,7 @@
       }
     }
 
-    const marker = queryMainAll(tweetElement, 'div, span')
-      .filter(el => !el.closest(SELECTORS.tweetText))
-      .map(el => (el.textContent || '').trim())
-      .find(text => /^(Replying to|回复|回覆)\s*@([A-Za-z0-9_]+)$/.test(text));
+    const marker = findReplyingToMarker({ tweetElement });
     const parentHandle = marker && marker.match(/@([A-Za-z0-9_]+)$/)?.[1];
     return parentHandle ? `@${parentHandle}\n` : '';
   }
@@ -901,11 +916,7 @@
       }
     }
 
-    const marker = queryMainAll(tweetElement, 'div, span')
-      .filter(el => !el.closest(SELECTORS.tweetText))
-      .map(el => (el.textContent || '').trim())
-      .find(text => /^(Replying to|回复|回覆)\s*@([A-Za-z0-9_]+)$/.test(text));
-    return marker ? '\u21A9\uFE0F ' : '';
+    return findReplyingToMarker({ tweetElement }) ? '\u21A9\uFE0F ' : '';
   }
 
   /**
