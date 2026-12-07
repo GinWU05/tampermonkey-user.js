@@ -71,6 +71,17 @@ No build step. Edit `<dir>/script.user.js` directly and let the browser reload i
 2. In Tampermonkey, install `<dir>/dev.user.js`. It `@require`s `http://localhost:3000/<dir>/script.user.js`, so every page reload pulls the current file.
 3. Open a matching page and iterate. Use DevTools as usual.
 
+### Avoiding port 3000 conflicts (`.env.local`)
+
+Never edit tracked `dev.sh` or `<dir>/dev.user.js` just to switch ports (`npm test` requires tracked dev loaders to keep port `3000`). Instead:
+
+1. Create a gitignored `.env.local` in the repository root with a safe port (avoid Chrome-blocked unsafe ports such as `6000`):
+   ```sh
+   echo "DEV_PORT=6060" > .env.local
+   ```
+2. Run `sh dev.sh` (or `DEV_PORT=6060 sh dev.sh`). It validates the port, serves on `http://localhost:6060`, and automatically generates/refreshes gitignored `<dir>/dev.local.user.js` files with `@require` updated to port `6060`.
+3. Import `<dir>/dev.local.user.js` into Tampermonkey (instead of `<dir>/dev.user.js`). Both `.env.local` and `*.local.user.js` are gitignored and skipped by `npm test`.
+
 Notes:
 
 - **Chrome MV3 switches (one-time, required):** a userscript manager must be installed (Tampermonkey BETA from the Chrome Web Store), and in its extension **Details** page **允许用户脚本 / Allow User Scripts** must be ON and **网站访问权限 / Site access** set to **在所有网站上 / On all sites**. Without these the script silently injects nothing (no icon, no error) on Chrome 120+. Full walkthrough: `share-tweet-copy/CONTRIBUTING.md` → “Prerequisite”.
@@ -92,7 +103,7 @@ For `script.user.js`: required keys; exact `@author` / `@namespace` / `@license`
 
 For `dev.user.js`: `@name` starts with `DEV `; exact `@author` / `@namespace` / `@license`; `@version` is `0.0.0`; the `@match` set equals the main script's; `@run-at` equals the main script's (both absent counts as equal); the `@grant` set includes every grant of the main script (a main script with `@grant none` only requires the loader to have at least one `@grant`); exactly one `@require`, pointing at `http://localhost:3000/<dir>/script.user.js`.
 
-Scan rules: a directory that contains any `*.user.js` but no `script.user.js` is an error; finding no `script.user.js` at all is an error.
+Scan rules: a directory that contains any `*.user.js` (excluding gitignored `*.local.user.js`) but no `script.user.js` is an error; finding no `script.user.js` at all is an error.
 
 All violations are listed as `file: message` before a non-zero exit. On success it prints one `<path>  <name> @ <version>` line per file.
 

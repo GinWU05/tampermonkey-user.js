@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Validates the ==UserScript== header of every <dir>/script.user.js and
 // <dir>/dev.user.js against the repository metadata convention.
+// Local generated overrides (*.local.user.js) are ignored.
 // Zero dependencies. Run with `npm test`.
 
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
@@ -255,7 +256,9 @@ function collectTargets(report) {
     const scriptPath = join(REPO_ROOT, dir, 'script.user.js');
     const devPath = join(REPO_ROOT, dir, 'dev.user.js');
     const hasScript = existsSync(scriptPath);
-    const hasUserJs = readdirSync(join(REPO_ROOT, dir)).some((file) => file.endsWith('.user.js'));
+    const hasUserJs = readdirSync(join(REPO_ROOT, dir)).some(
+      (file) => file.endsWith('.user.js') && !file.endsWith('.local.user.js'),
+    );
     if (!hasScript) {
       if (hasUserJs) report(`${dir}: contains *.user.js but no script.user.js`);
       continue;
