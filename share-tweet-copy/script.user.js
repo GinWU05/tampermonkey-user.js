@@ -18,6 +18,180 @@
 // @updateURL         https://update.greasyfork.org/scripts/482936/script.meta.js
 // ==/UserScript==
 
+/**
+ * Change Log
+ *
+ * Version 1.0.0(2026-12-07)
+ *  - BREAKING: Rewrite DOM selectors, button injection, and extractors from scratch for X's New
+ *    Desktop UI (`x-web`, Tailwind + Base UI). Legacy `rweb` Desktop UI support ends at v0.5.9.
+ *  - Anchor the copy button inside the tweet header's top-right utility row (next to the `...`
+ *    menu trigger) with left-aligned tooltips and `html[data-theme="dark"|"dim"]` theming,
+ *    eliminating legacy `/status/` absolute-offset hacks.
+ *  - Scope text, permalink, and media extraction strictly to the main tweet (excluding nested
+ *    `[data-slot="embedded-tweet-frame"]` quote tweets), strip inline "Show more" buttons inside
+ *    folded tweets, and deduplicate link preview card URLs.
+ *
+ * Version 0.5.9(2026-11-30)
+ *  - Keep exactly one link in the output: the focused tweet's own permalink. The parent block
+ *    on replies and the quoted block on quote tweets now carry author + text only, so there is
+ *    never a second URL to click by mistake.
+ *
+ * Version 0.5.8(2026-11-30)
+ *  - Drop a trailing relative-time segment (`·1小时`, `·2h`, `·昨天`) from author names, so the
+ *    signature stays `Name (@handle)` and only a recognised trailing time shape is removed.
+ *
+ * Version 0.5.7(2026-11-30)
+ *  - Unify the quoted author with the rest of the output: `🔁 Quoting Name (@handle)` instead
+ *    of a bare `@handle`. Falls back to whichever half exists when the name row is partial.
+ *
+ * Version 0.5.6(2026-11-30)
+ *  - Use the emoji presentation `↩️` (U+21A9 U+FE0F) for the reply marker instead of the
+ *    plain text arrow `↩`, so terminals that honour the variation selector draw it as emoji.
+ *
+ * Version 0.5.5(2026-11-30)
+ *  - Put the reply marker at the start of the commenter's line (`↩ Name (@handle)`) instead
+ *    of after the author, and stop repeating the parent author there — the parent block
+ *    above already names it. Timeline replies keep the parent handle in their own block.
+ *
+ * Version 0.5.4(2026-11-30)
+ *  - Move the "replying to" marker off the parent and onto the commenter: the parent tweet
+ *    is now a plain block (author, text, permalink) and the commenter's author line carries
+ *    `↩ Replying to <author>`. New {{replyTo}} placeholder for custom templates.
+ *  - Trailing spaces left by an empty {{replyTo}} are stripped per line.
+ *
+ * Version 0.5.3(2026-11-30)
+ *  - Correct the block order to mirror the page: on a reply page the parent tweet comes
+ *    first and the focused tweet below it; on a quote page the quoting tweet comes first
+ *    and the quoted card below it. The main tweet stays one atomic block
+ *    (author -> text -> media -> permalink) so nothing is wedged inside it.
+ *
+ * Version 0.5.2(2026-11-30)
+ *  - Rework the copy order to match the simplified web layout: the quoted tweet sits above
+ *    the main tweet, the reply/parent context sits below it, and each block keeps its own
+ *    author, text and permalink together instead of being split by another block.
+ *  - Drop the leading/trailing blank lines an empty {{quote}} or {{reply}} used to leave.
+ *  - Fix the copy button being invisible on logged-out pages: it was appended inside a
+ *    Tailwind `truncate` box (overflow: hidden) as a nested child of the author <a>, and the
+ *    absolute /status/ offset threw it off-screen. SSR now inserts it into a non-clipping
+ *    ancestor and keeps it in normal flow.
+ *
+ * Version 0.5.1(2026-11-30)
+ *  - Count media by type: photos, videos and GIFs are now reported separately
+ *    ("📷 2 photos · 🎬 1 video · 🎞️ 1 GIF") instead of all being merged into "N media".
+ *  - Fix video/GIF tweets being counted as photos: a player also renders a poster `tweetPhoto`,
+ *    so the poster frames are subtracted from the photo count.
+ *  - Detect GIFs by the player's "GIF" badge, not by the (translated) aria-label.
+ *  - /status/ button offset moved into a `.copy-tweet-button--focused-tweet` style instead of
+ *    being written as an inline style, and a dead local flag was removed.
+ *
+ * Version 0.5.0(2026-11-19)
+ *  - Add a "Quoting" block so quoted tweets include the quoted author, text and link.
+ *  - Add a "Replying to" block with the original tweet when replying; never invent missing parent text.
+ *  - Show the copy icon on logged-out (server-rendered) pages via a shared selector candidate table.
+ *  - On status pages only the focused tweet gets a button; cramped reply rows are skipped.
+ *
+ * Version 0.4.8(2026-10-03)
+ *  - Count length by X's official rule (twitter-text v3): a URL counts 23, an emoji sequence is counted as a whole (weight 2), and the same count is used for both checking and cutting.
+ *  - Raise the limit from 280 to 440 (about 220 CJK characters, or 440 Latin characters).
+ *  - Cut at a line break or sentence-ending punctuation first, fall back to a space.
+ *  - Line limit changes from "10 lines, blank lines included" to "15 lines, only non-empty lines".
+ *  - Add the ellipsis only when content is actually missing. Tweets folded by X ("Show more") count as missing too.
+ *  - Fix the extra "…" after long links, the handling of 3+ consecutive newlines, and the failed mark not being cleared.
+ *
+ * Version 0.4.7(2026-09-18)
+ *  - Unify userscript metadata: English @name with @name:zh-CN, add @description:zh-CN, @license, @homepageURL.
+ *  - Point GitHub URLs at GinWU05.
+ *
+ * Version 0.4.6(2024-09-19)
+ *  - fix dark mode style
+ *
+ * Version 0.4.5(2024-05-31)
+ * - fix find tweet link with edit history.
+ *
+ * Version 0.4.4(2024-05-25)
+ * - fix find tweet link
+ *
+ * Version 0.4.3(2024-05-17)
+ * - fix match https://x.com
+ *
+ * Version 0.4.2(2024-05-17)
+ *  - math https://x.com
+ *
+ * Version 0.4.1(2024-04-24)
+ *  - dev.user.js (dev mode) support set up USER_TEMPLATE environment variable.
+ *
+ * Version 0.4.0 (2024-04-23)
+ *  - Tweets are measured by character count, and if the character count exceeds the limit, it is replaced with an ellipsis;
+ *  - If the number of line breaks in a tweet exceeds the limit, it is replaced with an ellipsis.
+ *  - support environment variable
+ *
+ * Version 0.3.16 (2024-04-17)
+ *  - Fix username's emoji cannot be copied
+ *
+ * Version 0.3.15 (2024-01-24)
+ *  - Fix margin for copy-tweet-button
+ *
+ * Version 0.3.14 (2024-01-24)
+ *  - Fix button style on status page.
+ *
+ * Version 0.3.13 (2023-01-11)
+ *  - Fix add newline between original and translated text in Immersive Translate.
+ *
+ * Version 0.3.12 (2023-12-29)
+ *  - Fix media static error result count, add card link count.
+ *
+ * Version 0.3.11 (2023-12-29)
+ *  - Fix media static error result count.
+ *
+ * Version 0.3.10 (2023-12-29)
+ *  - temp update status page style
+ *  - update failedmark icon svg
+ *
+ * Version 0.3.9 (2023-12-29)
+ *  - fix copy result is undefined
+ *
+ * Version 0.3.8 (2023-12-29)
+ *  - notify about copy failed
+ *
+ * Version 0.3.7 (2023-12-29)
+ *  - recover homepage and supportURL config.
+ *
+ * Version 0.3.6 (2023-12-29)
+ *  - Media count support static git, video, and more media card.
+ *
+ * Version 0.3.5 (2023-12-25)
+ *  - Rename script path of github repo.
+ *
+ * Version 0.3.4 (2023-12-25)
+ *  - Update media count default template.
+ *
+ * Version 0.3.3 (2023-12-25)
+ *  - Chore indent use 2 spaces.
+ *  - Feat remove multiple blank lines.
+ *
+ * Version 0.3.2 (2023-12-24)
+ *  - Chore indent use 2 spaces.
+ *
+ * Version 0.3.1 (2023-12-23)
+ *  - Fixed issue with copying reposted tweets: now correctly retrieves user name.
+ *  - Optimized the teewText format, when copy the context with `@usernmae` not line feed.
+ *  - Fxied copy emoji. Pre-condition: The user's system supports displaying that emoji.
+ *  - Feature: Statistics the pic total count, for base feature.
+ *
+ * Version 0.3.0 (2023-12-23)
+ *   - Public the script to Greasy Fork.
+ *   - Delete updateURL, donwupdateURL.
+ *
+ * Version 0.2 (2023-12-13)
+ *   - Added styles for the copy-tweet button, including support for dark mode.
+ *   - Implemented a tooltip to show the result of the copy action.
+ *   - Enhanced dark mode support for better user experience in various lighting conditions.
+ *
+ * Version 0.1 (2023-12-13)
+ *   - Initial release.
+ *   - Basic functionality to copy tweet text to clipboard with a simple template.
+ */
+
 (function () {
   'use strict';
 
@@ -134,180 +308,6 @@
     const target = host && host !== tweetElement ? host : nameEl;
     return { host: target, before: null, align: 'left' };
   }
-
-  /**
-   * Change Log
-   *
-   * Version 1.0.0(2026-12-07)
-   *  - BREAKING: Rewrite DOM selectors, button injection, and extractors from scratch for X's New
-   *    Desktop UI (`x-web`, Tailwind + Base UI). Legacy `rweb` Desktop UI support ends at v0.5.9.
-   *  - Anchor the copy button inside the tweet header's top-right utility row (next to the `...`
-   *    menu trigger) with left-aligned tooltips and `html[data-theme="dark"|"dim"]` theming,
-   *    eliminating legacy `/status/` absolute-offset hacks.
-   *  - Scope text, permalink, and media extraction strictly to the main tweet (excluding nested
-   *    `[data-slot="embedded-tweet-frame"]` quote tweets), strip inline "Show more" buttons inside
-   *    folded tweets, and deduplicate link preview card URLs.
-   *
-   * Version 0.5.9(2026-11-30)
-   *  - Keep exactly one link in the output: the focused tweet's own permalink. The parent block
-   *    on replies and the quoted block on quote tweets now carry author + text only, so there is
-   *    never a second URL to click by mistake.
-   *
-   * Version 0.5.8(2026-11-30)
-   *  - Drop a trailing relative-time segment (`·1小时`, `·2h`, `·昨天`) from author names, so the
-   *    signature stays `Name (@handle)` and only a recognised trailing time shape is removed.
-   *
-   * Version 0.5.7(2026-11-30)
-   *  - Unify the quoted author with the rest of the output: `🔁 Quoting Name (@handle)` instead
-   *    of a bare `@handle`. Falls back to whichever half exists when the name row is partial.
-   *
-   * Version 0.5.6(2026-11-30)
-   *  - Use the emoji presentation `↩️` (U+21A9 U+FE0F) for the reply marker instead of the
-   *    plain text arrow `↩`, so terminals that honour the variation selector draw it as emoji.
-   *
-   * Version 0.5.5(2026-11-30)
-   *  - Put the reply marker at the start of the commenter's line (`↩ Name (@handle)`) instead
-   *    of after the author, and stop repeating the parent author there — the parent block
-   *    above already names it. Timeline replies keep the parent handle in their own block.
-   *
-   * Version 0.5.4(2026-11-30)
-   *  - Move the "replying to" marker off the parent and onto the commenter: the parent tweet
-   *    is now a plain block (author, text, permalink) and the commenter's author line carries
-   *    `↩ Replying to <author>`. New {{replyTo}} placeholder for custom templates.
-   *  - Trailing spaces left by an empty {{replyTo}} are stripped per line.
-   *
-   * Version 0.5.3(2026-11-30)
-   *  - Correct the block order to mirror the page: on a reply page the parent tweet comes
-   *    first and the focused tweet below it; on a quote page the quoting tweet comes first
-   *    and the quoted card below it. The main tweet stays one atomic block
-   *    (author -> text -> media -> permalink) so nothing is wedged inside it.
-   *
-   * Version 0.5.2(2026-11-30)
-   *  - Rework the copy order to match the simplified web layout: the quoted tweet sits above
-   *    the main tweet, the reply/parent context sits below it, and each block keeps its own
-   *    author, text and permalink together instead of being split by another block.
-   *  - Drop the leading/trailing blank lines an empty {{quote}} or {{reply}} used to leave.
-   *  - Fix the copy button being invisible on logged-out pages: it was appended inside a
-   *    Tailwind `truncate` box (overflow: hidden) as a nested child of the author <a>, and the
-   *    absolute /status/ offset threw it off-screen. SSR now inserts it into a non-clipping
-   *    ancestor and keeps it in normal flow.
-   *
-   * Version 0.5.1(2026-11-30)
-   *  - Count media by type: photos, videos and GIFs are now reported separately
-   *    ("📷 2 photos · 🎬 1 video · 🎞️ 1 GIF") instead of all being merged into "N media".
-   *  - Fix video/GIF tweets being counted as photos: a player also renders a poster `tweetPhoto`,
-   *    so the poster frames are subtracted from the photo count.
-   *  - Detect GIFs by the player's "GIF" badge, not by the (translated) aria-label.
-   *  - /status/ button offset moved into a `.copy-tweet-button--focused-tweet` style instead of
-   *    being written as an inline style, and a dead local flag was removed.
-   *
-   * Version 0.5.0(2026-11-19)
-   *  - Add a "Quoting" block so quoted tweets include the quoted author, text and link.
-   *  - Add a "Replying to" block with the original tweet when replying; never invent missing parent text.
-   *  - Show the copy icon on logged-out (server-rendered) pages via a shared selector candidate table.
-   *  - On status pages only the focused tweet gets a button; cramped reply rows are skipped.
-   *
-   * Version 0.4.8(2026-10-03)
-   *  - Count length by X's official rule (twitter-text v3): a URL counts 23, an emoji sequence is counted as a whole (weight 2), and the same count is used for both checking and cutting.
-   *  - Raise the limit from 280 to 440 (about 220 CJK characters, or 440 Latin characters).
-   *  - Cut at a line break or sentence-ending punctuation first, fall back to a space.
-   *  - Line limit changes from "10 lines, blank lines included" to "15 lines, only non-empty lines".
-   *  - Add the ellipsis only when content is actually missing. Tweets folded by X ("Show more") count as missing too.
-   *  - Fix the extra "…" after long links, the handling of 3+ consecutive newlines, and the failed mark not being cleared.
-   *
-   * Version 0.4.7(2026-09-18)
-   *  - Unify userscript metadata: English @name with @name:zh-CN, add @description:zh-CN, @license, @homepageURL.
-   *  - Point GitHub URLs at GinWU05.
-   *
-   * Version 0.4.6(2024-09-19)
-   *  - fix dark mode style
-   *
-   * Version 0.4.5(2024-05-31)
-   * - fix find tweet link with edit history.
-   *
-   * Version 0.4.4(2024-05-25)
-   * - fix find tweet link
-   *
-   * Version 0.4.3(2024-05-17)
-   * - fix match https://x.com
-   *
-   * Version 0.4.2(2024-05-17)
-   *  - math https://x.com
-   *
-   * Version 0.4.1(2024-04-24)
-   *  - dev.user.js (dev mode) support set up USER_TEMPLATE environment variable.
-   *
-   * Version 0.4.0 (2024-04-23)
-   *  - Tweets are measured by character count, and if the character count exceeds the limit, it is replaced with an ellipsis;
-   *  - If the number of line breaks in a tweet exceeds the limit, it is replaced with an ellipsis.
-   *  - support environment variable
-   *
-   * Version 0.3.16 (2024-04-17)
-   *  - Fix username's emoji cannot be copied
-   *
-   * Version 0.3.15 (2024-01-24)
-   *  - Fix margin for copy-tweet-button
-   *
-   * Version 0.3.14 (2024-01-24)
-   *  - Fix button style on status page.
-   *
-   * Version 0.3.13 (2023-01-11)
-   *  - Fix add newline between original and translated text in Immersive Translate.
-   *
-   * Version 0.3.12 (2023-12-29)
-   *  - Fix media static error result count, add card link count.
-   *
-   * Version 0.3.11 (2023-12-29)
-   *  - Fix media static error result count.
-   *
-   * Version 0.3.10 (2023-12-29)
-   *  - temp update status page style
-   *  - update failedmark icon svg
-   *
-   * Version 0.3.9 (2023-12-29)
-   *  - fix copy result is undefined
-   *
-   * Version 0.3.8 (2023-12-29)
-   *  - notify about copy failed
-   *
-   * Version 0.3.7 (2023-12-29)
-   *  - recover homepage and supportURL config.
-   *
-   * Version 0.3.6 (2023-12-29)
-   *  - Media count support static git, video, and more media card.
-   *
-   * Version 0.3.5 (2023-12-25)
-   *  - Rename script path of github repo.
-   *
-   * Version 0.3.4 (2023-12-25)
-   *  - Update media count default template.
-   *
-   * Version 0.3.3 (2023-12-25)
-   *  - Chore indent use 2 spaces.
-   *  - Feat remove multiple blank lines.
-   *
-   * Version 0.3.2 (2023-12-24)
-   *  - Chore indent use 2 spaces.
-   *
-   * Version 0.3.1 (2023-12-23)
-   *  - Fixed issue with copying reposted tweets: now correctly retrieves user name.
-   *  - Optimized the teewText format, when copy the context with `@usernmae` not line feed.
-   *  - Fxied copy emoji. Pre-condition: The user's system supports displaying that emoji.
-   *  - Feature: Statistics the pic total count, for base feature.
-   *
-   * Version 0.3.0 (2023-12-23)
-   *   - Public the script to Greasy Fork.
-   *   - Delete updateURL, donwupdateURL.
-   *
-   * Version 0.2 (2023-12-13)
-   *   - Added styles for the copy-tweet button, including support for dark mode.
-   *   - Implemented a tooltip to show the result of the copy action.
-   *   - Enhanced dark mode support for better user experience in various lighting conditions.
-   *
-   * Version 0.1 (2023-12-13)
-   *   - Initial release.
-   *   - Basic functionality to copy tweet text to clipboard with a simple template.
-   */
 
   /**
    * Styles for the copy button in X's New Desktop UI (light / dark / dim themes).
