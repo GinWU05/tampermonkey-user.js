@@ -21,18 +21,66 @@
 (function () {
   'use strict';
 
+  /**
+   * Selectors targeting X's New Desktop UI (`x-web`, Tailwind + Base UI).
+   * Legacy `rweb` (`data-testid="tweet"` / `User-Name`) support ended at v0.5.9.
+   */
   const SELECTORS = {
-    article:  ['article[role="article"]', 'article.flex.flex-col.gap-1'],
-    userName: ['[data-testid="User-Name"]', 'article a[href^="/"] .font-bold'],
-    tweetText:['div[data-testid="tweetText"]', 'div.whitespace-pre-wrap[dir="auto"]'],
-    userId:   ['a[href^="/"][role="link"][tabindex="-1"]', 'article a[href^="/"] span.text-secondary']
+    article: 'article',
+    embeddedQuote: '[data-slot="embedded-tweet-frame"]',
+    postAvatar: '[data-post-avatar="true"]',
+    menuTrigger: 'button[data-slot="xds-menu-trigger"]',
+    engagementAction: '[data-engagement-action]',
+    userName: 'a.x-link[href^="/"] div.font-semibold[dir="auto"]',
+    userId: 'a.x-link[href^="/"] span[dir="ltr"]',
+    tweetText: 'div.whitespace-pre-wrap[dir="auto"]',
+    statusLink: 'a[href*="/status/"]',
+    photoImg: 'img[src*="pbs.twimg.com/media/"]',
+    video: 'video',
+    cardLink: 'a[href^="https://t.co/"]'
   };
 
-  function firstMatch(root, selectors) {
-    for (const s of selectors) {
-      const el = root.querySelector(s);
-      if (el) return el;
-    }
+  /**
+   * True when `el` sits inside a nested embedded quote card within `root`.
+   * @param {Element} el
+   * @param {Element} root
+   * @returns {boolean}
+   */
+  function isInsideEmbeddedQuote(el, root) {
+    const quoteFrame = el.closest(SELECTORS.embeddedQuote);
+    return !!(quoteFrame && root.contains(quoteFrame) && quoteFrame !== root);
+  }
+
+  /**
+   * Queries elements inside `root` while excluding any nested embedded quote tweet.
+   * @param {Element} root
+   * @param {string} selector
+   * @returns {Element[]}
+   */
+  function queryMainAll(root, selector) {
+    return [...root.querySelectorAll(selector)].filter(el => !isInsideEmbeddedQuote(el, root));
+  }
+
+  /**
+   * Queries the first element inside `root` outside any nested embedded quote tweet.
+   * @param {Element} root
+   * @param {string} selector
+   * @returns {Element|null}
+   */
+  function queryMain(root, selector) {
+    return queryMainAll(root, selector)[0] || null;
+  }
+
+  /**
+   * Returns top-level tweet `<article>` elements on the page (excluding nested quote articles).
+   * @param {Document|Element} [scope=document]
+   * @returns {Element[]}
+   */
+  function getTweetArticles(scope = document) {
+    return [...scope.querySelectorAll(SELECTORS.article)].filter(article => {
+      if (article.closest(SELECTORS.embeddedQuote)) return false;
+      return !!(article.querySelector(SELECTORS.postAvatar) || queryMain(article, SELECTORS.statusLink));
+    });
   }
 
   /**
@@ -52,32 +100,39 @@
   }
 
   /**
-   * Picks the node the copy button is appended to. Starts from the name row, then walks up past
-   * anything that would clip the button (`overflow` other than visible) and past the author <a>,
-   * so the button stays visible instead of being cut off or nested inside a link.
-   * @param {Object} param - Object containing the tweet element.
-   * @param {Element} param.tweetElement - The tweet element.
-   * @returns {Element|undefined} The node to append the button to.
-   */
-  function findButtonHost({ tweetElement }) {
-    const start = firstMatch(tweetElement, SELECTORS.userName);
-    if (!start) return;
-    let host = start;
-    while (host && host !== tweetElement && (clipsOverflow(host) || host.tagName === 'A')) {
-      host = host.parentElement;
-    }
-    return host && host !== tweetElement ? host : start;
-  }
-
-  /**
-   * True when an element clips its own content (`overflow` other than visible), e.g. the
-   * Tailwind `truncate` box that holds the author name on logged-out server-rendered pages.
+   * True when an element clips its own content (`overflow` other than visible).
    * @param {Element} el - Element to inspect.
    * @returns {boolean} Whether the element clips overflowing children.
    */
   function clipsOverflow(el) {
     const s = getComputedStyle(el);
     return [s.overflow, s.overflowX, s.overflowY].some(v => v && v !== 'visible');
+  }
+
+  /**
+   * Picks where the copy button should be inserted on X New Desktop UI.
+   * Prefers the tweet header's top-right utility row (beside the `...` menu trigger),
+   * which is a non-clipping flex row shared by both timeline and `/status/` layouts.
+   * Falls back to a non-clipping ancestor of the author name row if no menu trigger exists.
+   * @param {Object} param
+   * @param {Element} param.tweetElement
+   * @returns {{ host: Element, before: Element|null, align: 'right'|'left' }|null}
+   */
+  function findButtonHost({ tweetElement }) {
+    const menuTrigger = queryMainAll(tweetElement, SELECTORS.menuTrigger)
+      .find(btn => !btn.closest(SELECTORS.engagementAction));
+    if (menuTrigger && menuTrigger.parentElement) {
+      return { host: menuTrigger.parentElement, before: menuTrigger, align: 'right' };
+    }
+
+    const nameEl = queryMain(tweetElement, SELECTORS.userName);
+    if (!nameEl) return null;
+    let host = nameEl;
+    while (host && host !== tweetElement && (clipsOverflow(host) || host.tagName === 'A')) {
+      host = host.parentElement;
+    }
+    const target = host && host !== tweetElement ? host : nameEl;
+    return { host: target, before: null, align: 'left' };
   }
 
   /**
@@ -158,20 +213,20 @@
    *  - fix dark mode style
    *
    * Version 0.4.5(2024-05-31)
-   * - fix find tweet link with edit history. 
-   * 
+   * - fix find tweet link with edit history.
+   *
    * Version 0.4.4(2024-05-25)
    * - fix find tweet link
-   * 
+   *
    * Version 0.4.3(2024-05-17)
-   * - fix match https://x.com 
-   * 
+   * - fix match https://x.com
+   *
    * Version 0.4.2(2024-05-17)
    *  - math https://x.com
-   * 
+   *
    * Version 0.4.1(2024-04-24)
    *  - dev.user.js (dev mode) support set up USER_TEMPLATE environment variable.
-   * 
+   *
    * Version 0.4.0 (2024-04-23)
    *  - Tweets are measured by character count, and if the character count exceeds the limit, it is replaced with an ellipsis;
    *  - If the number of line breaks in a tweet exceeds the limit, it is replaced with an ellipsis.
@@ -230,7 +285,6 @@
    *  - Fxied copy emoji. Pre-condition: The user's system supports displaying that emoji.
    *  - Feature: Statistics the pic total count, for base feature.
    *
-   *
    * Version 0.3.0 (2023-12-23)
    *   - Public the script to Greasy Fork.
    *   - Delete updateURL, donwupdateURL.
@@ -246,8 +300,7 @@
    */
 
   /**
-   * Defines the styles for the copy button.
-   * This includes support for dark mode and styling for various states like hover and focus.
+   * Styles for the copy button in X's New Desktop UI (light / dark / dim themes).
    */
   const copyBtnStyle = /*css*/`
   .copy-tweet-button {
@@ -260,30 +313,36 @@
     --button-outline-width: 2px;
     --button-outline-color: #9f9f9f;
     --tooltip-bg: #1d2129;
-    --toolptip-border-radius: 4px;
+    --tooltip-border-radius: 4px;
     --tooltip-font-family: JetBrains Mono, Consolas, Menlo, Roboto Mono, monospace;
     --tooltip-font-size: 12px;
-    --tootip-text-color: #fff;
+    --tooltip-text-color: #fff;
     --tooltip-padding-x: 7px;
     --tooltip-padding-y: 7px;
     --tooltip-offset: 8px;
-    /* --tooltip-transition-duration: 0.3s; */
+    --tooltip-transition-duration: 0.2s;
   }
 
-  html[style*="color-scheme: dark"] .copy-tweet-button {
+  html[data-theme="dark"] .copy-tweet-button,
+  html[data-theme="dim"] .copy-tweet-button {
     --button-bg: #353434;
     --button-hover-bg: #464646;
     --button-text-color: #ccc;
     --button-outline-color: #999;
     --button-hover-text-color: #8bb9fe;
     --tooltip-bg: #f4f3f3;
-    --tootip-text-color: #111;
+    --tooltip-text-color: #111;
   }
 
   .copy-tweet-button {
     box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
     width: var(--button-diameter);
     height: var(--button-diameter);
+    padding: 0;
     border-radius: var(--button-border-radius);
     background-color: var(--button-bg);
     color: var(--button-text-color);
@@ -292,41 +351,32 @@
     position: relative;
     outline: var(--button-outline-width) solid transparent;
     transition: all 0.2s ease;
+    z-index: 2;
   }
 
-  *:has(+ .copy-tweet-button) {
-    margin-right: 8px !important;
-  }
-
-  /* On /status/ pages the focused tweet's name row is laid out differently, so the button needs
-     a manual offset to line up with the rest of the action bar. */
-  .copy-tweet-button--focused-tweet {
-    position: absolute;
-    top: -2px;
-    right: calc(-1 * (var(--button-diameter) + 8px));
-  }
-
-  .tooltip {
+  .copy-tweet-button .tooltip {
     position: absolute;
     opacity: 0;
+    visibility: hidden;
     left: calc(100% + var(--tooltip-offset));
     top: 50%;
     transform: translateY(-50%);
     white-space: nowrap;
     font: var(--tooltip-font-size) var(--tooltip-font-family);
-    color: var(--tootip-text-color);
+    color: var(--tooltip-text-color);
     background: var(--tooltip-bg);
     padding: var(--tooltip-padding-y) var(--tooltip-padding-x);
-    border-radius: var(--toolptip-border-radius);
+    border-radius: var(--tooltip-border-radius);
     pointer-events: none;
     transition: all var(--tooltip-transition-duration) cubic-bezier(0.68, -0.55, 0.265, 1.55);
+    z-index: 30;
   }
 
-  .tooltip::before {
+  .copy-tweet-button .tooltip::before {
     content: attr(data-text-initial);
   }
 
-  .tooltip::after {
+  .copy-tweet-button .tooltip::after {
     content: "";
     width: var(--tooltip-padding-y);
     height: var(--tooltip-padding-y);
@@ -335,8 +385,19 @@
     top: 50%;
     left: calc(var(--tooltip-padding-y) / 2 * -1);
     transform: translateY(-50%) rotate(45deg);
-    z-index: -999;
+    z-index: -1;
     pointer-events: none;
+  }
+
+  /* When anchored in the top-right header action slot, open the tooltip to the left so it never clips. */
+  .copy-tweet-button--align-right .tooltip {
+    left: auto;
+    right: calc(100% + var(--tooltip-offset));
+  }
+
+  .copy-tweet-button--align-right .tooltip::after {
+    left: auto;
+    right: calc(var(--tooltip-padding-y) / 2 * -1);
   }
 
   .copy-tweet-button svg {
@@ -346,8 +407,8 @@
     transform: translate(-50%, -50%);
   }
 
-  .checkmark,
-  .failedmark {
+  .copy-tweet-button .checkmark,
+  .copy-tweet-button .failedmark {
     display: none;
   }
 
@@ -360,6 +421,7 @@
   .copy-tweet-button:focus:not(:focus-visible) .tooltip::before {
     content: attr(data-text-end);
   }
+
   .copy-tweet-button.copy-failed:focus:not(:focus-visible) .tooltip::before {
     content: attr(data-text-failed);
   }
@@ -396,18 +458,18 @@
 
   /**
    * Adds styles using the DOM method.
-   * @param {string} cssText - The CSS style text to be added.
+   * @param {string} cssText
    */
   function addStyleWithDOM(cssText) {
-    const styleNode = document.createElement('style')
+    const styleNode = document.createElement('style');
     styleNode.appendChild(document.createTextNode(cssText));
-    (document.querySelector('head') || document.documentElement).appendChild(styleNode)
+    (document.querySelector('head') || document.documentElement).appendChild(styleNode);
   }
 
   /**
    * Adds styles using GM_addStyle and returns whether it was successful.
-   * @param {string} cssText - The CSS style text to be added.
-   * @returns {boolean} Whether the style was successfully added.
+   * @param {string} cssText
+   * @returns {boolean}
    */
   function addStyleWithGM(cssText) {
     const isGMAddStyleAvailable = typeof GM_addStyle !== 'undefined';
@@ -417,34 +479,25 @@
     return isGMAddStyleAvailable;
   }
 
-  // Execute style addition and check if it was successful
-  const resultsOfEnforcement = addStyleWithGM(copyBtnStyle)
-
-  // If unsuccessful, fallback to adding styles using the DOM method
-  if (!resultsOfEnforcement) {
-    addStyleWithDOM(copyBtnStyle)
+  if (!addStyleWithGM(copyBtnStyle)) {
+    addStyleWithDOM(copyBtnStyle);
   }
 
   /**
-   * environment variable
-   * @type {Object}
-   * @property {string} MODE 'DEV' || 'PROD'
-   * @property {string} USER_TEMPLATE
+   * Environment variables set optionally by dev.user.js.
+   * @type {{ MODE: string, USER_TEMPLATE: string|undefined }}
    */
   const ENV = {
-    MODE: GM_getValue('ENV_MODE', 'PROD'),
-    USER_TEMPLATE: GM_getValue('ENV_USER_TEMPLATE')
-  }
+    MODE: typeof GM_getValue !== 'undefined' ? GM_getValue('ENV_MODE', 'PROD') : 'PROD',
+    USER_TEMPLATE: typeof GM_getValue !== 'undefined' ? GM_getValue('ENV_USER_TEMPLATE') : ''
+  };
 
   if (ENV.MODE !== 'PROD') {
-    console.log(`share-tweet-copy: ${ENV.MODE}`)
+    console.log(`share-tweet-copy: ${ENV.MODE}`);
   }
 
-  /**
-   * Contains functions to extract various pieces of data from a tweet element.
-   */
   const tweetDataExtractors = {
-    username: ({ tweetElement }) => findUserName({ tweetElement }), 
+    username: ({ tweetElement }) => findUserName({ tweetElement }),
     userId: ({ tweetElement }) => findUserID({ tweetElement }),
     tweetText: ({ tweetElement }) => findTweetText({ tweetElement }),
     reply: ({ tweetElement }) => findReply({ tweetElement }),
@@ -454,13 +507,6 @@
     link: ({ tweetElement }) => findLink({ tweetElement })
   };
 
-  /**
-   * User-defined template for formatting tweet data.
-   *
-   * The parent tweet sits above (its own block), the commenter carries the "replying to"
-   * marker on its author line, and the quoted tweet sits below (its own block).
-   * Each block keeps its own author, text and permalink together.
-   */
   const UserTemplate = ENV.USER_TEMPLATE || [
     `{{reply}}`,
     `{{replyTo}}{{username}} ({{userId}})`,
@@ -472,45 +518,44 @@
     `{{link}}`,
     ``,
     `{{quote}}`
-  ].join('\n')
+  ].join('\n');
 
   /**
    * Adds a copy button to a tweet element.
-   * @param {Object} param - Object containing the tweet element.
-   * @param {Element} param.tweetElement - The tweet element.
+   * @param {Object} param
+   * @param {Element} param.tweetElement
    */
   function addCopyButtonToTweet({ tweetElement }) {
-    // Only tweets have a text candidate; skip SSR recommendation/related blocks.
-    if (!firstMatch(tweetElement, SELECTORS.tweetText)) {
+    if (tweetElement.querySelector('.copy-tweet-button')) {
       return;
     }
-    if (tweetElement.querySelector('.copy-tweet-button')) {
+
+    const ownLink = findLink({ tweetElement });
+    if (!ownLink && !queryMain(tweetElement, SELECTORS.tweetText)) {
       return;
     }
 
     // On status pages only the focused tweet gets a button; reply rows in the comment list don't.
     const focusedId = location.pathname.match(/\/status\/(\d+)/)?.[1];
     if (focusedId) {
-      // SPA exposes the focused permalink via a <time> link; logged-out SSR has no <time> and the
-      // first /status/ anchor may be the quoted/media link, so accept the tweet if ANY status link
-      // points at the focused id (the focused article always links to itself).
-      const hasFocusedLink = [...tweetElement.querySelectorAll('a[href*="/status/"]')]
-        .some(a => a.href.includes(`/status/${focusedId}`));
+      const hasFocusedLink = queryMainAll(tweetElement, SELECTORS.statusLink)
+        .some(a => (a.getAttribute('href') || '').includes(`/status/${focusedId}`));
       if (!hasFocusedLink) {
         return;
       }
     }
 
-    let copyButton = document.createElement('button');
-    copyButton.className = 'copy-tweet-button';
+    const placement = findButtonHost({ tweetElement });
+    if (!placement) {
+      return;
+    }
 
-    // Where the button can actually live is decided below, from the host node's own layout;
-    // logged-out SSR nests the name inside a Tailwind `truncate` box (overflow: hidden) that
-    // would clip the button away completely.
-    const host = findButtonHost({ tweetElement });
-    const hostIsSpaNameRow = !!(host && host.closest && host.closest('[data-testid="User-Name"]'));
-
-    applyFocusedTweetButtonStyle({ copyButton, focusedId, isServerRendered: !hostIsSpaNameRow });
+    const copyButton = document.createElement('button');
+    copyButton.type = 'button';
+    copyButton.className = placement.align === 'right'
+      ? 'copy-tweet-button copy-tweet-button--align-right'
+      : 'copy-tweet-button';
+    copyButton.setAttribute('aria-label', 'Copy tweet');
 
     copyButton.innerHTML = /*html*/`
       <span data-text-initial="Copy to clipboard" data-text-end="Copied" data-text-failed="Copy failed, open the console for details!" class="tooltip"></span>
@@ -538,10 +583,12 @@
             d="m330.443 256l136.765-136.765c14.058-14.058 14.058-36.85 0-50.908l-23.535-23.535c-14.058-14.058-36.85-14.058-50.908 0L256 181.557L119.235 44.792c-14.058-14.058-36.85-14.058-50.908 0L44.792 68.327c-14.058 14.058-14.058 36.85 0 50.908L181.557 256L44.792 392.765c-14.058 14.058-14.058 36.85 0 50.908l23.535 23.535c14.058 14.058 36.85 14.058 50.908 0L256 330.443l136.765 136.765c14.058 14.058 36.85 14.058 50.908 0l23.535-23.535c14.058-14.058 14.058-36.85 0-50.908z" />
         </svg>
       </span>
-    `
+    `;
 
-    if (host) {
-      host.appendChild(copyButton);
+    if (placement.before) {
+      placement.host.insertBefore(copyButton, placement.before);
+    } else {
+      placement.host.appendChild(copyButton);
     }
 
     copyButton.addEventListener('click', e => handleTweetCopyClick({ e, tweetElement }));
@@ -549,83 +596,91 @@
 
   /**
    * Handles the copy button click event.
-   * @param {Object} param - Object containing the event and tweet element.
-   * @param {Event} param.e - The click event.
-   * @param {Element} param.tweetElement - The tweet element.
+   * @param {Object} param
+   * @param {Event} param.e
+   * @param {Element} param.tweetElement
    */
   function handleTweetCopyClick({ e, tweetElement }) {
     e.stopPropagation();
-    // The logged-out SSR layout places the button inside the author's profile <a>; without
-    // preventDefault a click would also trigger that link's navigation.
     e.preventDefault();
     e.currentTarget.classList.remove('copy-failed');
 
     try {
-      let text = formatTweet({ tweetElement });
+      const text = formatTweet({ tweetElement });
       copyTextToClipboard({ tweetElement, text });
     } catch (error) {
-      handleCopyError({ tweetElement, error })
+      handleCopyError({ tweetElement, error });
     }
   }
 
   /**
-   * handles copy error
-   * @param {Element} param.tweetElement - The tweet element.
-   * @param {Error} param.error - The error object.
+   * Handles copy failure UI state and logging.
+   * @param {Object} param
+   * @param {Element} param.tweetElement
+   * @param {Error} [param.error]
    */
   function handleCopyError({ tweetElement, error = new Error() }) {
     const copyTweetButton = tweetElement.querySelector('.copy-tweet-button');
-    copyTweetButton.classList.add('copy-failed')
+    if (copyTweetButton) {
+      copyTweetButton.classList.add('copy-failed');
+    }
     console.error('Could not copy tweet: ', error);
   }
 
   /**
-   * Finds the user name from a tweet element.
-   * @param {Object} param - Object containing the tweet element.
-   * @param {Element} param.tweetElement - The tweet element.
-   * @returns {string} User Name.
+   * Extracts clean display name from a tweet (or embedded quote) root.
+   * @param {Element} root
+   * @returns {string}
    */
-  function findUserName({ tweetElement }) {
-    const nameElement = firstMatch(tweetElement, SELECTORS.userName);
-    if (!nameElement) {
+  function extractUserName(root) {
+    const nameEl = queryMainAll(root, SELECTORS.userName)
+      .find(el => !el.closest(SELECTORS.tweetText));
+    if (!nameEl) {
       return '';
     }
-    // SPA: the display name sits in nameElement.firstChild (an element).
-    // Logged-out SSR: nameElement is the .font-bold node and its firstChild is a Text node —
-    // cloning that text node has no querySelectorAll(), which used to throw here.
-    const first = nameElement.firstChild;
-    if (!first) {
-      return '';
-    }
-    const nameNode = first.nodeType === 1 ? first : nameElement;
-    let clone = nameNode.cloneNode(true);
-    if (clone.querySelectorAll) {
-      // The copy button is appended into the name node; drop it so its markup whitespace
-      // doesn't leak into the copied username.
-      clone.querySelectorAll('.copy-tweet-button').forEach(btn => btn.remove());
-      clone.querySelectorAll('img').forEach(img => {
-        let altText = img.alt || '';
-        let textNode = document.createTextNode(altText);
-        img.parentNode.replaceChild(textNode, img);
-      });
-    }
+    const clone = nameEl.cloneNode(true);
+    clone.querySelectorAll('.copy-tweet-button').forEach(btn => btn.remove());
+    clone.querySelectorAll('img').forEach(img => {
+      const textNode = document.createTextNode(img.alt || '');
+      img.parentNode.replaceChild(textNode, img);
+    });
     return stripRelativeTime((clone.textContent || '').trim());
   }
 
   /**
-   * Finds the user ID from a tweet element.
-   * @param {Object} param - Object containing the tweet element.
-   * @param {Element} param.tweetElement - The tweet element.
-   * @returns {string} User ID.
+   * Finds the user display name from a tweet element.
+   * @param {Object} param
+   * @param {Element} param.tweetElement
+   * @returns {string}
+   */
+  function findUserName({ tweetElement }) {
+    return extractUserName(tweetElement);
+  }
+
+  /**
+   * Extracts the `@handle` from a tweet (or embedded quote) root.
+   * @param {Element} root
+   * @returns {string}
+   */
+  function extractUserID(root) {
+    const handleSpan = queryMainAll(root, SELECTORS.userId)
+      .find(el => !el.closest(SELECTORS.tweetText) && /^@[A-Za-z0-9_]+$/.test((el.textContent || '').trim()));
+    if (handleSpan) {
+      return handleSpan.textContent.trim();
+    }
+    const profileLink = queryMainAll(root, 'a.x-link[href^="/"]')
+      .find(a => !a.closest(SELECTORS.tweetText) && /^\/[A-Za-z0-9_]+$/.test(a.getAttribute('href') || '') && (a.textContent || '').trim().startsWith('@'));
+    return profileLink ? profileLink.textContent.trim() : '';
+  }
+
+  /**
+   * Finds the `@handle` from a tweet element.
+   * @param {Object} param
+   * @param {Element} param.tweetElement
+   * @returns {string}
    */
   function findUserID({ tweetElement }) {
-    // SPA keeps the last link (the handle); SSR falls back to the first candidate.
-    const spaLinks = tweetElement.querySelectorAll(SELECTORS.userId[0]);
-    const userIDElement = spaLinks.length
-      ? spaLinks[spaLinks.length - 1]
-      : firstMatch(tweetElement, SELECTORS.userId.slice(1));
-
-    return userIDElement ? userIDElement.textContent : '';
+    return extractUserID(tweetElement);
   }
 
   /**
@@ -637,8 +692,8 @@
    * https://docs.x.com/fundamentals/counting-characters
    * https://github.com/twitter/twitter-text/blob/master/config/v3.json
    * @param {string} tweetText
-   * @param {boolean} folded X shows only part of the text, with a "Show more" link.
-   * @returns {string} tweetText
+   * @param {boolean} folded X shows only part of the text, with a "Show more" button.
+   * @returns {string}
    */
   function handleTweetText(tweetText, folded) {
     const MAX_TWEET_WEIGHT = 440;
@@ -700,43 +755,58 @@
   }
 
   /**
-   * Finds the tweetText from a tweet element.
-   * @param {Object} param - Object containing the tweet element.
-   * @param {Element} param.tweetElement - The tweet element.
-   * @returns {string} TweetText
+   * Extracts and normalizes tweet body text from a tweet (or embedded quote) root.
+   * Handles Immersive Translate `<font>` nodes, emoji `<img>` tags, folded "Show more"
+   * inline buttons, and truncated link `…` spans.
+   * @param {Element} root
+   * @returns {string}
    */
-  function findTweetText({ tweetElement }) {
-    const tweetTextDOM = firstMatch(tweetElement, SELECTORS.tweetText);
+  function extractTweetText(root) {
+    const tweetTextDOM = queryMain(root, SELECTORS.tweetText);
     if (!tweetTextDOM) {
       return '';
     }
-    let clone = tweetTextDOM.cloneNode(true);
-    clone.innerHTML = tweetTextDOM.innerHTML.replace('><br><font', '>\n\n<font');
-    // Support copy the emoji, There are system compatibility issues that cannot be fully resolved.
-    // Consider using a third-party emoji library to solve this problem.
+
+    const clone = tweetTextDOM.cloneNode(true);
+    // Keep a blank line before Immersive Translate's injected <font> translation block.
+    clone.innerHTML = clone.innerHTML.replace(/><br><font/g, '>\n\n<font');
+
+    // In x-web, long tweets append a "Show more" / "显示更多" <button> directly inside tweetText.
+    const inlineButtons = [...clone.querySelectorAll('button')];
+    const folded = inlineButtons.length > 0 ||
+      !!tweetTextDOM.nextElementSibling?.matches('button');
+    inlineButtons.forEach(btn => btn.remove());
+
     clone.querySelectorAll('img').forEach(img => {
-      let altText = img.alt || '';
-      let textNode = document.createTextNode(altText);
+      const textNode = document.createTextNode(img.alt || '');
       img.parentNode.replaceChild(textNode, img);
     });
-    // X shortens long link text by hiding the rest of the URL and appending a visible "…".
+
+    // Drop hidden ellipsis artifacts inside shortened links.
     clone.querySelectorAll('a span[aria-hidden="true"]').forEach(span => {
       if (span.textContent === '…') {
         span.remove();
       }
     });
-    const folded = !!tweetTextDOM.nextElementSibling?.matches('[data-testid="tweet-text-show-more-link"]');
 
-    return handleTweetText(clone.textContent, folded);
+    return handleTweetText(clone.textContent || '', folded);
   }
 
   /**
-   * Formats a reachable parent article as a reply-context block. The same
-   * extractors as the main tweet are reused, so the text cleanup in
-   * handleTweetText() (via findTweetText()) stays identical.
-   * @param {Object} param - Object containing the parent article.
-   * @param {Element} param.parentArticle - The parent tweet's article.
-   * @returns {string} Reply block ending with a newline, or '' when empty.
+   * Finds the main tweet text from a tweet element.
+   * @param {Object} param
+   * @param {Element} param.tweetElement
+   * @returns {string}
+   */
+  function findTweetText({ tweetElement }) {
+    return extractTweetText(tweetElement);
+  }
+
+  /**
+   * Formats a reachable parent article as a reply-context block (author + text, no second URL).
+   * @param {Object} param
+   * @param {Element} param.parentArticle
+   * @returns {string}
    */
   function formatReplyFromArticle({ parentArticle }) {
     if (!parentArticle) {
@@ -752,9 +822,6 @@
     }
 
     const who = userId ? `${username} (${userId})`.trim() : username;
-    // The parent is rendered as its own block (author + text). Its permalink is deliberately
-    // omitted: the copy already ends with this tweet's own link, and a second one invites
-    // people to share the wrong tweet.
     const lines = [];
     if (who) {
       lines.push(who, '');
@@ -767,14 +834,11 @@
 
   /**
    * Builds the original-tweet context for a reply.
-   *
-   * Path A: on a status page X renders the parent tweet as the article right
-   *         before the focused one, so its full text is reachable.
-   * Path B: elsewhere only the "Replying to @user" marker (and sometimes a
-   *         parent permalink) is available; the parent text is never invented.
-   * @param {Object} param - Object containing the tweet element.
-   * @param {Element} param.tweetElement - The tweet element.
-   * @returns {string} Reply block ending with a newline, or '' when not a reply.
+   * Path A (status page): the parent article sits right before the focused tweet.
+   * Path B (timeline): fallback to the "Replying to @user" marker when present.
+   * @param {Object} param
+   * @param {Element} param.tweetElement
+   * @returns {string}
    */
   function findReply({ tweetElement }) {
     if (!tweetElement) {
@@ -784,10 +848,9 @@
     const ownLink = findLink({ tweetElement });
     const ownId = ownLink && ownLink.match(/\/status\/(\d+)/)?.[1];
 
-    // Path A — status page: ancestors are rendered above the focused tweet.
     const statusId = location.pathname.match(/\/status\/(\d+)/)?.[1];
     if (statusId && ownId === statusId) {
-      const articles = [...document.querySelectorAll('article[role="article"], article[data-testid="tweet"]')];
+      const articles = getTweetArticles(document);
       const index = articles.indexOf(tweetElement);
       if (index > 0) {
         const reply = formatReplyFromArticle({ parentArticle: articles[index - 1] });
@@ -797,26 +860,19 @@
       }
     }
 
-    // Path B — "Replying to @user" marker in the timeline / search results.
-    const marker = [...tweetElement.querySelectorAll('div, span')]
-      .filter(el => !el.closest('[data-testid="tweetText"]'))
-      .map(el => ({ el, text: (el.textContent || '').trim() }))
-      .find(({ text }) => /^(Replying to|回复|回覆)\s*@([A-Za-z0-9_]+)$/.test(text));
-    const parentHandle = marker && marker.text.match(/@([A-Za-z0-9_]+)$/)?.[1];
-    if (!parentHandle) {
-      return '';
-    }
-
-    // No permalink here either — the parent's link is intentionally left out.
+    const marker = queryMainAll(tweetElement, 'div, span')
+      .filter(el => !el.closest(SELECTORS.tweetText))
+      .map(el => (el.textContent || '').trim())
+      .find(text => /^(Replying to|回复|回覆)\s*@([A-Za-z0-9_]+)$/.test(text));
+    const parentHandle = marker && marker.match(/@([A-Za-z0-9_]+)$/)?.[1];
     return parentHandle ? `@${parentHandle}\n` : '';
   }
 
   /**
-   * Builds the "replying to" marker that belongs to the commenter, not to the parent.
-   * Returns e.g. `↩ Replying to Xiaowen (@ixiaowenz)`, or '' when the tweet is not a reply.
-   * @param {Object} param - Object containing the tweet element.
-   * @param {Element} param.tweetElement - The tweet element.
-   * @returns {string} Marker without a trailing newline.
+   * Builds the reply prefix (`↩️ `) for a commenter's author line when the tweet is a reply.
+   * @param {Object} param
+   * @param {Element} param.tweetElement
+   * @returns {string}
    */
   function findReplyTo({ tweetElement }) {
     if (!tweetElement) {
@@ -826,150 +882,133 @@
     const ownLink = findLink({ tweetElement });
     const ownId = ownLink && ownLink.match(/\/status\/(\d+)/)?.[1];
 
-    // Path A — status page: the parent article sits right before the focused tweet.
     const statusId = location.pathname.match(/\/status\/(\d+)/)?.[1];
     if (statusId && ownId === statusId) {
-      const articles = [...document.querySelectorAll('article[role="article"], article[data-testid="tweet"]')];
+      const articles = getTweetArticles(document);
       const index = articles.indexOf(tweetElement);
       if (index > 0) {
         return '\u21A9\uFE0F ';
       }
     }
 
-    // Path B — timeline / search: only a "Replying to @user" marker is available.
-    const marker = [...tweetElement.querySelectorAll('div, span')]
-      .filter(el => !el.closest('[data-testid="tweetText"]'))
+    const marker = queryMainAll(tweetElement, 'div, span')
+      .filter(el => !el.closest(SELECTORS.tweetText))
       .map(el => (el.textContent || '').trim())
       .find(text => /^(Replying to|回复|回覆)\s*@([A-Za-z0-9_]+)$/.test(text));
     return marker ? '\u21A9\uFE0F ' : '';
   }
 
   /**
-   * Finds the quoted tweet from a quote-tweet element.
-   * A quote tweet holds two [data-testid="tweetText"] nodes: the main text
-   * and the quoted tweet's text. Returns '' when there is no quote.
-   * @param {Object} param - Object containing the tweet element.
-   * @param {Element} param.tweetElement - The tweet element.
-   * @returns {string} Formatted quote block, or '' when absent.
+   * Finds the embedded quoted tweet (`[data-slot="embedded-tweet-frame"]`) and formats it
+   * as `🔁 Quoting Name (@handle):\n<text>\n` without adding a second URL.
+   * @param {Object} param
+   * @param {Element} param.tweetElement
+   * @returns {string}
    */
   function findQuote({ tweetElement }) {
-    const tweetTextDOMs = tweetElement.querySelectorAll('div[data-testid="tweetText"]');
-    if (tweetTextDOMs.length < 2) {
+    const quoteFrame = tweetElement.querySelector(SELECTORS.embeddedQuote);
+    if (!quoteFrame) {
       return '';
     }
 
-    const quotedTextDOM = tweetTextDOMs[1];
-
-    // The quoted author's User-Name shares an ancestor with the quoted text.
-    let quoteCard = null;
-    let node = quotedTextDOM.parentElement;
-    while (node && node !== tweetElement) {
-      if (node.querySelector('div[data-testid="User-Name"]')) {
-        quoteCard = node;
-        break;
-      }
-      node = node.parentElement;
-    }
-    if (!quoteCard) {
-      return '';
-    }
-
-    // Quoted author: prefer the @handle, fall back to the display name.
-    const quotedNameDOM = quoteCard.querySelector('div[data-testid="User-Name"]');
-    let nameClone = quotedNameDOM.cloneNode(true);
-    nameClone.querySelectorAll('img').forEach(img => {
-      let altText = img.alt || '';
-      let textNode = document.createTextNode(altText);
-      img.parentNode.replaceChild(textNode, img);
-    });
-    // Keep the same `Name (@handle)` shape used by the main and parent blocks, so the quoted
-    // author never shows up as a bare @handle.
-    const nameText = (nameClone.textContent || '').replace(/\s+/g, ' ').trim();
-    const handleMatch = nameText.match(/@\w+/);
-    const quotedHandle = handleMatch ? handleMatch[0] : '';
-    const quotedDisplayName = stripRelativeTime(quotedHandle ? nameText.replace(quotedHandle, '').trim() : nameText);
+    const quotedDisplayName = extractUserName(quoteFrame);
+    const quotedHandle = extractUserID(quoteFrame);
     const quotedAuthor = quotedDisplayName && quotedHandle
       ? `${quotedDisplayName} (${quotedHandle})`
       : (quotedHandle || quotedDisplayName);
+    const quotedText = extractTweetText(quoteFrame);
 
-    // Quoted text: same cleaning as findTweetText.
-    let clone = quotedTextDOM.cloneNode(true);
-    clone.innerHTML = quotedTextDOM.innerHTML.replace('><br><font', '>\n\n<font');
-    clone.querySelectorAll('img').forEach(img => {
-      let altText = img.alt || '';
-      let textNode = document.createTextNode(altText);
-      img.parentNode.replaceChild(textNode, img);
-    });
-    clone.querySelectorAll('a span[aria-hidden="true"]').forEach(span => {
-      if (span.textContent === '…') {
-        span.remove();
-      }
-    });
-    const folded = !!quotedTextDOM.nextElementSibling?.matches('[data-testid="tweet-text-show-more-link"]');
-    const quotedText = handleTweetText(clone.textContent, folded);
+    if (!quotedAuthor && !quotedText) {
+      return '';
+    }
 
-    // The quoted tweet's own permalink is intentionally omitted: the copy ends with this
-    // tweet's link, and two links make it easy to share the wrong one.
-
-    const quoteLines = [`🔁 Quoting ${quotedAuthor}:`, quotedText];
-    return quoteLines.join('\n') + '\n';
+    const lines = [`🔁 Quoting ${quotedAuthor}:`];
+    if (quotedText) {
+      lines.push(quotedText);
+    }
+    return lines.join('\n') + '\n';
   }
 
   /**
-   * Finds the media count from a tweet element.
-   * @param {Object} param - Object containing the tweet element.
-   * @param {Element} param.tweetElement - The tweet element.
-   * @returns {string} media count.
+   * True when an `x-web` `<video>` represents an animated GIF rather than a regular video.
+   * Checks both the CDN path (`tweet_video` / `tweet_video_thumb`) and the non-localised
+   * literal `GIF` badge inside the player wrapper.
+   * @param {HTMLVideoElement} video
+   * @returns {boolean}
+   */
+  function isGifVideo(video) {
+    const src = video.getAttribute('src') || '';
+    const poster = video.getAttribute('poster') || '';
+    if (/\/tweet_video(_thumb)?\//.test(src) || /\/tweet_video(_thumb)?\//.test(poster)) {
+      return true;
+    }
+    const wrapper = video.parentElement;
+    if (!wrapper) return false;
+    return [...wrapper.querySelectorAll('*')].some(
+      el => el.children.length === 0 && (el.textContent || '').trim().toUpperCase() === 'GIF'
+    );
+  }
+
+  /**
+   * Counts media attached to the main tweet (excluding any embedded quoted tweet):
+   * photos (`📷`), videos (`🎬`), GIFs (`🎞️`), and external preview link cards (`🔗`).
+   * @param {Object} param
+   * @param {Element} param.tweetElement
+   * @returns {string}
    */
   function findMediaCount({ tweetElement }) {
-    const photoIcon = '\u{1F4F7}';   // 📷
-    const videoIcon = '\u{1F3AC}';   // 🎬
+    const photoIcon = '\u{1F4F7}';       // 📷
+    const videoIcon = '\u{1F3AC}';       // 🎬
     const gifIcon = '\u{1F39E}\u{FE0F}'; // 🎞️
+    const linkIcon = '\u{1F517}';        // 🔗
 
-    // A video / GIF is rendered as a `videoComponent` that also carries one `tweetPhoto`
-    // (its poster frame), so raw `tweetPhoto` counts must subtract the players.
-    const videoComponents = [...tweetElement.querySelectorAll('div[data-testid="videoComponent"]')];
+    const videos = queryMainAll(tweetElement, SELECTORS.video);
+    const gifCount = videos.filter(isGifVideo).length;
+    const videoCount = videos.length - gifCount;
 
-    // A GIF is a `videoComponent` with a literal "GIF" badge. The badge text is a format
-    // name (not localised), unlike the player's aria-label, which is translated per UI language.
-    const isGif = vc => [...vc.querySelectorAll('*')].some(el =>
-      el.children.length === 0 && (el.textContent || '').trim().toUpperCase() === 'GIF');
-    const gifCount = videoComponents.filter(isGif).length;
-    const videoCount = videoComponents.length - gifCount;
+    // Real photo attachments come from pbs.twimg.com/media/, which excludes avatars
+    // (profile_images), video/GIF posters (amplify_video_thumb / tweet_video_thumb),
+    // and link card previews (card_img).
+    const photoCount = queryMainAll(tweetElement, SELECTORS.photoImg).length;
 
-    const posterCount = tweetElement.querySelectorAll('div[data-testid="tweetPhoto"]')?.length || 0;
-    const photoCount = Math.max(0, posterCount - videoComponents.length);
-    const cardLinkCount = tweetElement.querySelectorAll('div[data-testid^="card"] a[href*="https://t.co"]')?.length || 0;
+    // Link preview cards sit outside tweetText and often render two <a> tags with the
+    // same t.co href (preview image + domain caption), so deduplicate by href.
+    const cardUrls = new Set(
+      queryMainAll(tweetElement, SELECTORS.cardLink)
+        .filter(a => !a.closest(SELECTORS.tweetText))
+        .map(a => a.href)
+    );
+    const cardLinkCount = cardUrls.size;
 
     const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
     const parts = [];
     if (photoCount) parts.push(`${photoIcon} ${plural(photoCount, 'photo')}`);
     if (videoCount) parts.push(`${videoIcon} ${plural(videoCount, 'video')}`);
     if (gifCount) parts.push(`${gifIcon} ${plural(gifCount, 'GIF')}`);
-    if (cardLinkCount) parts.push(`\u{1F517} ${plural(cardLinkCount, 'link')}`); // 🔗
+    if (cardLinkCount) parts.push(`${linkIcon} ${plural(cardLinkCount, 'link')}`);
 
     return parts.join(' · ');
   }
 
   /**
-   * Finds the link from a tweet element.
-   * @param {Object} param - Object containing the tweet element.
-   * @param {Element} param.tweetElement - The tweet element.
-   * @returns {string} tweet link.
+   * Finds the main tweet's canonical permalink (excluding embedded quote permalinks).
+   * @param {Object} param
+   * @param {Element} param.tweetElement
+   * @returns {string}
    */
-  const findLink = ({ tweetElement }) => {
-    const StatusLink = [...tweetElement.querySelectorAll('a[href*="/status/"]')]
-      ?.map(a => a.href)
-      ?.find(link => /\/status\/\w+(\/history)?$/.test(link))
-      ?.replace(/\/history$/, '')
-    return StatusLink;
+  function findLink({ tweetElement }) {
+    const statusLink = queryMainAll(tweetElement, SELECTORS.statusLink)
+      .map(a => a.href)
+      .find(link => /\/status\/\d+(\/history)?$/.test(link))
+      ?.replace(/\/history$/, '');
+    return statusLink || '';
   }
 
   /**
    * Formats the tweet data according to the user-defined template.
-   * @param {Object} param - Object containing the tweet element.
-   * @param {Element} param.tweetElement - The tweet element.
-   * @returns {string} Formatted tweet data.
+   * @param {Object} param
+   * @param {Element} param.tweetElement
+   * @returns {string}
    */
   function formatTweet({ tweetElement }) {
     let formatted = UserTemplate.replace(/\\{{/g, '{').replace(/\\}}/g, '}');
@@ -979,17 +1018,15 @@
       }
       return match;
     });
-    formatted = formatted.replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n')
-    // An absent {{quote}} sits at the very top of the template and would leave a leading
-    // blank line; trimming also drops the trailing blank when {{reply}} is empty.
+    formatted = formatted.replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n');
     return formatted.trim();
   }
 
   /**
    * Copies text to the clipboard.
-   * @param {Object} param - Object containing the tweet element.
-   * @param {Element} param.tweetElement - The tweet element.
-   * @param {string} param.text - Text to be copied.
+   * @param {Object} param
+   * @param {Element} param.tweetElement
+   * @param {string} param.text
    */
   function copyTextToClipboard({ tweetElement, text }) {
     navigator.clipboard.writeText(text).then(function () {
@@ -997,32 +1034,25 @@
       console.log(text);
       console.log('===');
     }).catch(function (error) {
-      handleCopyError({ tweetElement, error })
+      handleCopyError({ tweetElement, error });
     });
   }
 
-  // FIXME Temporary workaround: the /status/ layout puts the button row at a different offset.
-  // Keep the offset declarative in `copyBtnStyle` so it can be adjusted with the other button CSS.
-  const applyFocusedTweetButtonStyle = ({ copyButton, focusedId, isServerRendered }) => {
-    // Server-rendered pages have no positioned ancestor near the name row, so an absolute
-    // offset throws the button far off-screen; there it stays in normal flow instead.
-    if (focusedId && !isServerRendered) {
-      copyButton.classList.add('copy-tweet-button--focused-tweet');
-    }
-  }
-
   /**
-   * Observes DOM mutations to add a copy button to new tweets.
+   * Scans the current document for top-level tweets and injects missing copy buttons.
    */
-  let observer = new MutationObserver(function (mutations) {
-    let articles = document.querySelectorAll(SELECTORS.article.join(','));
-    articles.forEach(function (tweetElement) {
+  function scanTweets() {
+    getTweetArticles(document).forEach(tweetElement => {
       if (!tweetElement.querySelector('.copy-tweet-button')) {
         addCopyButtonToTweet({ tweetElement });
       }
     });
+  }
+
+  const observer = new MutationObserver(() => {
+    scanTweets();
   });
 
-  // Start observing
+  scanTweets();
   observer.observe(document.body, { childList: true, subtree: true });
 })();
