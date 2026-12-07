@@ -32,6 +32,8 @@
  *    folded tweets, and deduplicate link preview card URLs.
  *  - Fix a bogus `@handle` / `↩️ ` prefix on a `/status/` page caused by the reply composer's
  *    "回复 @author" placeholder being read as a "Replying to" marker.
+ *  - Hide the copy button on replies (thread continuations) in timelines and profiles for now;
+ *    replies opened on their own `/status/` page still get it.
  *
  * Version 0.5.9(2026-11-30)
  *  - Keep exactly one link in the output: the focused tweet's own permalink. The parent block
@@ -533,6 +535,22 @@
   ].join('\n');
 
   /**
+   * True when a timeline / profile row is a reply (thread continuation): X draws a connector
+   * line above the avatar (a sibling placed before `[data-post-avatar]`), or the row carries an
+   * explicit "Replying to @user" marker.
+   * @param {Object} param
+   * @param {Element} param.tweetElement
+   * @returns {boolean}
+   */
+  function isTimelineReply({ tweetElement }) {
+    const avatar = queryMain(tweetElement, SELECTORS.postAvatar);
+    if (avatar && avatar.previousElementSibling) {
+      return true;
+    }
+    return !!findReplyingToMarker({ tweetElement });
+  }
+
+  /**
    * Adds a copy button to a tweet element.
    * @param {Object} param
    * @param {Element} param.tweetElement
@@ -548,7 +566,11 @@
     }
 
     // On status pages only the focused tweet gets a button; reply rows in the comment list don't.
+    // On timelines / profiles, replies (thread continuations) get no button for now.
     const focusedId = location.pathname.match(/\/status\/(\d+)/)?.[1];
+    if (!focusedId && isTimelineReply({ tweetElement })) {
+      return;
+    }
     if (focusedId) {
       const hasFocusedLink = queryMainAll(tweetElement, SELECTORS.statusLink)
         .some(a => (a.getAttribute('href') || '').includes(`/status/${focusedId}`));
