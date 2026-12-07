@@ -8,6 +8,13 @@ Share Tweet Copy is a Tampermonkey userscript that allows users to copy the text
 The doc source link is [here](https://github.com/GinWU05/tampermonkey-user.js/blob/main/share-tweet-copy/README.md),
 async with [greasyfork additional info](https://greasyfork.org/scripts/482936#additional-info).
 
+## Compatibility
+
+> **Important version split for X Desktop UI**
+>
+> - **`v1.0.0+`**: Supports **X's New Desktop UI** only (drops legacy Desktop UI compatibility).
+> - **Legacy X Desktop UI**: Supported up to **`v0.5.9`**. If your account/region is still on the legacy X Desktop UI, please install `v0.5.9` from the [GreasyFork version history](https://greasyfork.org/scripts/482936/versions).
+
 ## Why?
 
 I made this plugin because when we share a tweet, it usually just shows a link. This can feel cold and not very friendly. I wanted something better.

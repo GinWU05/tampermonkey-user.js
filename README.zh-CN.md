@@ -44,7 +44,7 @@ Folo 网页版个性化扩展。当前功能：完全禁用内置阅读器——
 
 一键复制推文为更友好的分享格式 — 保留换行和作者信息，与沉浸翻译配合良好。
 
-适用 twitter.com / x.com
+适用 twitter.com / x.com（`v1.0.0+` 仅支持 X 新版桌面 UI；旧版桌面 UI 最高支持至 `v0.5.9`，可在 [GreasyFork 历史版本页](https://greasyfork.org/scripts/482936/versions) 安装）
 
 [安装](https://greasyfork.org/scripts/482936) · [文档](share-tweet-copy/README.md)
 

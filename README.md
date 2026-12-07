@@ -44,7 +44,7 @@ Runs on app.folo.is
 
 Copy tweets in a cleaner, quote-ready format — preserves line breaks and author handle, plays nice with Immersive Translate.
 
-Runs on twitter.com / x.com
+Runs on twitter.com / x.com (`v1.0.0+` targets X's New Desktop UI; legacy Desktop UI is supported up to `v0.5.9` via [GreasyFork version history](https://greasyfork.org/scripts/482936/versions))
 
 [Install](https://greasyfork.org/scripts/482936) · [Docs](share-tweet-copy/README.md)
 
